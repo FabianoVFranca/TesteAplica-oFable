@@ -19,6 +19,7 @@ import {
 } from 'firebase/firestore';
 import type {
   AppData,
+  FoodDayLog,
   Measurement,
   Profile,
   WorkoutSession,
@@ -37,6 +38,8 @@ interface Store {
   deleteSession: (id: string) => void;
   addMeasurement: (measurement: Measurement) => void;
   deleteMeasurement: (id: string) => void;
+  saveFoodLog: (log: FoodDayLog) => void;
+  deleteFoodLog: (id: string) => void;
   replaceAll: (data: AppData) => Promise<void>;
 }
 
@@ -53,11 +56,13 @@ export function StoreProvider({
   const [templates, setTemplates] = useState<WorkoutTemplate[]>([]);
   const [sessions, setSessions] = useState<WorkoutSession[]>([]);
   const [measurements, setMeasurements] = useState<Measurement[]>([]);
+  const [foodLogs, setFoodLogs] = useState<FoodDayLog[]>([]);
   const [loaded, setLoaded] = useState({
     user: false,
     templates: false,
     sessions: false,
     measurements: false,
+    foodLogs: false,
   });
   const legacyChecked = useRef(false);
 
@@ -72,6 +77,10 @@ export function StoreProvider({
   );
   const measurementsCol = useMemo(
     () => collection(db, 'users', uid, 'measurements'),
+    [uid],
+  );
+  const foodLogsCol = useMemo(
+    () => collection(db, 'users', uid, 'foodLogs'),
     [uid],
   );
 
@@ -98,9 +107,15 @@ export function StoreProvider({
         setMeasurements(list);
         setLoaded((l) => ({ ...l, measurements: true }));
       }),
+      onSnapshot(foodLogsCol, (snap) => {
+        const list = snap.docs.map((doc) => doc.data() as FoodDayLog);
+        list.sort((a, b) => a.date.localeCompare(b.date));
+        setFoodLogs(list);
+        setLoaded((l) => ({ ...l, foodLogs: true }));
+      }),
     ];
     return () => unsubs.forEach((u) => u());
-  }, [userDoc, templatesCol, sessionsCol, measurementsCol]);
+  }, [userDoc, templatesCol, sessionsCol, measurementsCol, foodLogsCol]);
 
   const loading = !Object.values(loaded).every(Boolean);
 
@@ -111,8 +126,9 @@ export function StoreProvider({
       templates,
       sessions,
       measurements,
+      foodLogs,
     }),
-    [profile, templates, sessions, measurements],
+    [profile, templates, sessions, measurements, foodLogs],
   );
 
   const replaceAll = useCallback(
@@ -127,6 +143,7 @@ export function StoreProvider({
       const nextTemplateIds = new Set(next.templates.map((t) => t.id));
       const nextSessionIds = new Set(next.sessions.map((s) => s.id));
       const nextMeasurementIds = new Set(next.measurements.map((m) => m.id));
+      const nextFoodLogIds = new Set(next.foodLogs.map((f) => f.id));
       templates.forEach((t) => {
         if (!nextTemplateIds.has(t.id))
           ops.push((b) => b.delete(doc(templatesCol, t.id)));
@@ -139,6 +156,10 @@ export function StoreProvider({
         if (!nextMeasurementIds.has(m.id))
           ops.push((b) => b.delete(doc(measurementsCol, m.id)));
       });
+      foodLogs.forEach((f) => {
+        if (!nextFoodLogIds.has(f.id))
+          ops.push((b) => b.delete(doc(foodLogsCol, f.id)));
+      });
       next.templates.forEach((t) =>
         ops.push((b) => b.set(doc(templatesCol, t.id), t)),
       );
@@ -148,6 +169,9 @@ export function StoreProvider({
       next.measurements.forEach((m) =>
         ops.push((b) => b.set(doc(measurementsCol, m.id), m)),
       );
+      next.foodLogs.forEach((f) =>
+        ops.push((b) => b.set(doc(foodLogsCol, f.id), f)),
+      );
 
       const CHUNK = 450;
       for (let i = 0; i < ops.length; i += CHUNK) {
@@ -156,7 +180,7 @@ export function StoreProvider({
         await batch.commit();
       }
     },
-    [userDoc, templatesCol, sessionsCol, measurementsCol, templates, sessions, measurements],
+    [userDoc, templatesCol, sessionsCol, measurementsCol, foodLogsCol, templates, sessions, measurements, foodLogs],
   );
 
   // Oferece importar dados antigos do localStorage na primeira entrada.
@@ -238,6 +262,20 @@ export function StoreProvider({
     [measurementsCol],
   );
 
+  const saveFoodLog = useCallback(
+    (log: FoodDayLog) => {
+      setDoc(doc(foodLogsCol, log.id), log);
+    },
+    [foodLogsCol],
+  );
+
+  const deleteFoodLog = useCallback(
+    (id: string) => {
+      deleteDoc(doc(foodLogsCol, id));
+    },
+    [foodLogsCol],
+  );
+
   const value = useMemo<Store>(
     () => ({
       data,
@@ -249,6 +287,8 @@ export function StoreProvider({
       deleteSession,
       addMeasurement,
       deleteMeasurement,
+      saveFoodLog,
+      deleteFoodLog,
       replaceAll,
     }),
     [
@@ -261,6 +301,8 @@ export function StoreProvider({
       deleteSession,
       addMeasurement,
       deleteMeasurement,
+      saveFoodLog,
+      deleteFoodLog,
       replaceAll,
     ],
   );

@@ -14,6 +14,7 @@ export const emptyData: AppData = {
   templates: [],
   sessions: [],
   measurements: [],
+  foodLogs: [],
 };
 
 export function uid(): string {
@@ -52,6 +53,7 @@ export function migrate(data: Partial<AppData>): AppData {
     templates: (data.templates ?? []).map(migrateTemplate),
     sessions: (data.sessions ?? []).map(migrateSession),
     measurements: data.measurements ?? [],
+    foodLogs: data.foodLogs ?? [],
   };
 }
 

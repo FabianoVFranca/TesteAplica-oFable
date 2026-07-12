@@ -42,6 +42,7 @@ users/{uid}                       // doc: { schemaVersion, profile }
 users/{uid}/templates/{id}        // um doc por WorkoutTemplate
 users/{uid}/sessions/{id}         // um doc por WorkoutSession
 users/{uid}/measurements/{id}     // um doc por Measurement
+users/{uid}/foodLogs/{YYYY-MM-DD} // um doc por dia de alimentação (FoodDayLog)
 ```
 
 Subcoleções (em vez de um único doc) porque as sessões acumulam ao longo do tempo e ultrapassariam o limite de 1 MB por documento. O cliente usa `initializeFirestore` com `persistentLocalCache` (offline) e `ignoreUndefinedProperties: true`.
@@ -176,6 +177,29 @@ Base científica (pesquisa 2026): perda segura de 0,5–1% do peso/semana; prote
 1. Ao abrir, se não autenticado, mostra a tela de login com "Entrar com Google" (`signInWithPopup`).
 2. Autenticado, o app carrega os dados do usuário do Firestore (com cache offline) e libera as páginas.
 3. Botão "Sair" no cabeçalho. Se houver dados antigos no `localStorage`, o app oferece importá-los para a conta.
+
+### Página Dieta (alimentação)
+
+- **Fontes de alimentos**: tabela TACO (NEPA/UNICAMP) embutida em `src/tacoFoods.ts` (~600 alimentos brasileiros, por 100 g; busca local, offline, sem limite) + **Open Food Facts** para produtos embalados (`src/foods.ts`), gratuito e com CORS liberado.
+- **Regras da API do Open Food Facts**: nunca buscar a cada tecla (limite ~15 req/min por IP) — a busca online só dispara no clique do botão; enviar header `X-User-Agent` identificando o app; confiar no campo `status` do JSON, não no HTTP status. Consulta por código de barras quando a busca é só de dígitos (8-14).
+- **Registro**: um doc por dia (`FoodDayLog`, id = `YYYY-MM-DD`) com a lista de alimentos (`FoodEntry`: nome, fonte, gramas e macros por 100 g). Totais do dia comparados com as metas (barras de progresso; passa da meta = amarelo).
+- **Recentes**: derivados dos últimos registros (sem armazenamento extra), para adicionar com um toque.
+
+```ts
+interface FoodEntry {
+  id: string;
+  name: string;
+  source: 'taco' | 'off' | 'custom';
+  grams: number;
+  per100: { kcal: number; proteinG: number; carbsG: number; fatG: number };
+}
+
+interface FoodDayLog {
+  id: string;   // YYYY-MM-DD
+  date: string;
+  entries: FoodEntry[];
+}
+```
 
 ### Catálogo de exercícios e estatísticas
 

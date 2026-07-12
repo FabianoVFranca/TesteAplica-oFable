@@ -106,10 +106,34 @@ export interface Profile {
   deficitPercent?: number;
 }
 
+export interface FoodPer100 {
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+}
+
+export type FoodSource = 'taco' | 'off' | 'custom';
+
+export interface FoodEntry {
+  id: string;
+  name: string;
+  source: FoodSource;
+  grams: number;
+  per100: FoodPer100;
+}
+
+export interface FoodDayLog {
+  id: string; // YYYY-MM-DD (um doc por dia)
+  date: string; // YYYY-MM-DD
+  entries: FoodEntry[];
+}
+
 export interface AppData {
   schemaVersion: 2;
   profile: Profile | null;
   templates: WorkoutTemplate[];
   sessions: WorkoutSession[];
   measurements: Measurement[];
+  foodLogs: FoodDayLog[];
 }
