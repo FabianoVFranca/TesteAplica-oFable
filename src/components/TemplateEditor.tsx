@@ -37,6 +37,7 @@ function newExercise(): ExerciseTemplate {
 
 export default function TemplateEditor({ initial, onSave, onCancel }: Props) {
   const [name, setName] = useState(initial?.name ?? '');
+  const [description, setDescription] = useState(initial?.description ?? '');
   const [exercises, setExercises] = useState<ExerciseTemplate[]>(
     initial?.exercises.length ? initial.exercises : [newExercise()],
   );
@@ -62,6 +63,7 @@ export default function TemplateEditor({ initial, onSave, onCancel }: Props) {
     const template: WorkoutTemplate = {
       id: initial?.id ?? uid(),
       name: name.trim(),
+      description: description.trim() || undefined,
       exercises: cleaned,
       createdAt: initial?.createdAt ?? now,
       updatedAt: now,
@@ -81,6 +83,15 @@ export default function TemplateEditor({ initial, onSave, onCancel }: Props) {
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Ex: Treino A - Peito e Tríceps"
+        />
+      </div>
+      <div className="field">
+        <label>Descrição (opcional)</label>
+        <textarea
+          rows={2}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Ex: foco em peito superior, fazer na segunda"
         />
       </div>
 
@@ -213,7 +224,7 @@ export default function TemplateEditor({ initial, onSave, onCancel }: Props) {
                 />
               </div>
               <div className="field">
-                <label>Distância (km, opcional)</label>
+                <label>Distância (km)</label>
                 <input
                   type="number"
                   min={0}
@@ -223,6 +234,22 @@ export default function TemplateEditor({ initial, onSave, onCancel }: Props) {
                   onChange={(e) =>
                     updateExercise(ex.id, {
                       distanceKm:
+                        e.target.value === '' ? undefined : +e.target.value,
+                    })
+                  }
+                />
+              </div>
+              <div className="field">
+                <label>Inclinação (%)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step={0.5}
+                  value={ex.inclinePercent ?? ''}
+                  placeholder="—"
+                  onChange={(e) =>
+                    updateExercise(ex.id, {
+                      inclinePercent:
                         e.target.value === '' ? undefined : +e.target.value,
                     })
                   }

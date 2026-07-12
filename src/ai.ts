@@ -64,6 +64,114 @@ function getModel(): GenerativeModel {
   return model;
 }
 
+// ===== Dieta por IA =====
+
+const DIET_SYSTEM_INSTRUCTION = `Você é um nutricionista que monta cardápios diários em JSON.
+
+Regras:
+- Monte um cardápio de 1 dia com alimentos comuns no Brasil, batendo (com tolerância de ~5%) as calorias e macros alvo informados.
+- Cada refeição tem "name" (ex: "Café da manhã") e "items" com alimentos: "food" (nome em português), "grams" (quantidade em gramas), e os totais daquela porção: "kcal", "proteinG", "carbsG", "fatG".
+- Use quantidades realistas e fáceis de pesar (múltiplos de 5-10 g quando possível).
+- Respeite as restrições e preferências do usuário quando informadas.
+- Alimentos como ovos: converta para gramas (1 ovo ≈ 50 g) mas mantenha no nome a referência (ex: "Ovos (3 unidades)").`;
+
+const dietSchema = Schema.array({
+  items: Schema.object({
+    properties: {
+      name: Schema.string(),
+      items: Schema.array({
+        items: Schema.object({
+          properties: {
+            food: Schema.string(),
+            grams: Schema.number(),
+            kcal: Schema.number(),
+            proteinG: Schema.number(),
+            carbsG: Schema.number(),
+            fatG: Schema.number(),
+          },
+        }),
+      }),
+    },
+  }),
+});
+
+let dietModel: GenerativeModel | null = null;
+
+function getDietModel(): GenerativeModel {
+  if (!dietModel) {
+    const ai = getAI(app, { backend: new GoogleAIBackend() });
+    dietModel = getGenerativeModel(ai, {
+      model: 'gemini-2.5-flash',
+      systemInstruction: DIET_SYSTEM_INSTRUCTION,
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema: dietSchema,
+      },
+    });
+  }
+  return dietModel;
+}
+
+export interface AiDietItem {
+  food: string;
+  grams: number;
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+}
+
+export interface AiDietMeal {
+  name: string;
+  items: AiDietItem[];
+}
+
+export async function generateDietWithAI(
+  targets: { kcal: number; proteinG: number; carbsG: number; fatG: number },
+  preferences: string,
+): Promise<AiDietMeal[]> {
+  const prompt = `Monte um cardápio de 1 dia com estas metas:
+- Calorias: ${targets.kcal} kcal
+- Proteína: ${targets.proteinG} g
+- Carboidrato: ${targets.carbsG} g
+- Gordura: ${targets.fatG} g
+
+Preferências/restrições do usuário: ${preferences.trim() || 'nenhuma'}`;
+
+  const personalKey = getSavedGeminiKey();
+  let raw: string;
+  if (personalKey) {
+    raw = await generateWithPersonalKey(prompt, personalKey, DIET_SYSTEM_INSTRUCTION);
+  } else {
+    try {
+      const result = await getDietModel().generateContent(prompt);
+      raw = result.response.text();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/not.?enabled|permission|403|api.?not|fetch/i.test(msg)) {
+        throw new AiNotConfiguredError(
+          'A IA ainda não está configurada. Opção 1 (recomendada): salve uma chave gratuita do Google AI Studio (aistudio.google.com/apikey) no cartão de IA da página Treino. Opção 2: ative "AI Logic" no console do Firebase.',
+        );
+      }
+      throw new Error(`Falha ao consultar a IA: ${msg}`);
+    }
+  }
+
+  let meals: AiDietMeal[];
+  try {
+    meals = JSON.parse(raw) as AiDietMeal[];
+  } catch {
+    throw new Error('A IA retornou um formato inesperado. Tente novamente.');
+  }
+  const valid = meals.filter(
+    (m) => m.name && Array.isArray(m.items) && m.items.length > 0,
+  );
+  if (valid.length === 0) {
+    throw new Error('A IA não conseguiu montar o cardápio. Tente novamente.');
+  }
+  return valid;
+}
+
 // ===== Chave pessoal do Google AI Studio (grátis) =====
 // Fica salva apenas neste navegador (localStorage), nunca vai para o código.
 
@@ -89,6 +197,7 @@ export function saveGeminiKey(key: string): void {
 async function generateWithPersonalKey(
   prompt: string,
   key: string,
+  systemInstruction: string = SYSTEM_INSTRUCTION,
 ): Promise<string> {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
@@ -96,7 +205,7 @@ async function generateWithPersonalKey(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        system_instruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+        system_instruction: { parts: [{ text: systemInstruction }] },
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { response_mime_type: 'application/json' },
       }),

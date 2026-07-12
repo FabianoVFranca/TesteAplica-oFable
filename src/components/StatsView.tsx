@@ -49,11 +49,12 @@ export default function StatsView({ sessions }: Props) {
     return finished.filter((s) => new Date(s.startedAt).getTime() >= cutoff);
   }, [sessions, period]);
 
-  const { groupDays, cardioDays, cardioMinutes, prs } = useMemo(() => {
+  const { groupDays, cardioDays, cardioMinutes, cardioKcal, prs } = useMemo(() => {
     const primarySets = new Map<MuscleGroup, Set<string>>();
     const secondarySets = new Map<MuscleGroup, Set<string>>();
     const cardioDaySet = new Set<string>();
     let cardioMin = 0;
+    let cardioCal = 0;
     const prMap = new Map<string, ExercisePR>();
 
     for (const session of filtered) {
@@ -65,6 +66,7 @@ export default function StatsView({ sessions }: Props) {
           if (ex.completedAt || ex.durationMin) {
             cardioDaySet.add(day);
             cardioMin += ex.durationMin ?? 0;
+            cardioCal += ex.caloriesKcal ?? 0;
           }
           continue;
         }
@@ -129,6 +131,7 @@ export default function StatsView({ sessions }: Props) {
       groupDays,
       cardioDays: cardioDaySet.size,
       cardioMinutes: cardioMin,
+      cardioKcal: cardioCal,
       prs,
     };
   }, [filtered]);
@@ -204,7 +207,7 @@ export default function StatsView({ sessions }: Props) {
 
       <div className="card">
         <h2>Cardio</h2>
-        <div className="stat-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+        <div className="stat-grid">
           <div className="stat">
             <div className="value">{cardioDays}</div>
             <div className="label">Dias com cardio</div>
@@ -212,6 +215,10 @@ export default function StatsView({ sessions }: Props) {
           <div className="stat">
             <div className="value">{cardioMinutes}</div>
             <div className="label">Minutos totais</div>
+          </div>
+          <div className="stat">
+            <div className="value">{cardioKcal}</div>
+            <div className="label">kcal (relógio)</div>
           </div>
         </div>
       </div>

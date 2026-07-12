@@ -33,7 +33,7 @@ Os dados são salvos por usuário no Firestore (nuvem), com cache offline para u
 - A config do Firebase (`apiKey` etc.) é pública por design; a segurança vem das security rules, não de esconder a chave.
 - Dados versionados: `schemaVersion` no doc do usuário para permitir migração futura.
 - Nenhuma sessão de treino concluída pode ser sobrescrita ou apagada silenciosamente.
-- O template de treino é imutável durante a sessão: modificações na sessão atual (mais peso/reps, mais distância) afetam apenas a sessão, com opção explícita de "atualizar template" ao final.
+- **Progressão automática**: ao finalizar uma sessão, o template é atualizado automaticamente com pesos, reps, nº de séries e dados de cardio da sessão — assim o próximo treino já começa dos últimos valores (decisão do usuário em 12/07/2026, substitui o confirm antigo).
 
 ## Armazenamento no Firestore
 
@@ -43,6 +43,7 @@ users/{uid}/templates/{id}        // um doc por WorkoutTemplate
 users/{uid}/sessions/{id}         // um doc por WorkoutSession
 users/{uid}/measurements/{id}     // um doc por Measurement
 users/{uid}/foodLogs/{YYYY-MM-DD} // um doc por dia de alimentação (FoodDayLog)
+users/{uid}/customFoods/{id}      // alimentos criados pelo usuário (CustomFood)
 ```
 
 Subcoleções (em vez de um único doc) porque as sessões acumulam ao longo do tempo e ultrapassariam o limite de 1 MB por documento. O cliente usa `initializeFirestore` com `persistentLocalCache` (offline) e `ignoreUndefinedProperties: true`.
@@ -162,6 +163,9 @@ Com medidas em centímetros e log na base 10:
 
 Base científica (pesquisa 2026): perda segura de 0,5–1% do peso/semana; proteína 1,6–2,2 g/kg em déficit para preservar músculo; déficit de 500–750 kcal/dia; piso de 1500 kcal (homem) / 1200 kcal (mulher) sem acompanhamento médico.
 
+- **Objetivo do usuário** (`Profile.goal`): perder (déficit %), manter (TDEE) ou ganhar peso (superávit % de 5-15). A projeção por peso só aparece no objetivo "perder".
+- **Macros**: padrão por g/kg (proteína 1,8, gordura 0,7, carbo no resto) ou, se o usuário configurar, por **percentual das calorias** (`Profile.macroPercents`, soma deve dar 100%).
+
 - **BMR com %BF conhecido** (preferido, da última medição): Katch-McArdle `370 + 21.6 × massa magra (kg)` — duas pessoas de 100 kg com 10% e 30% de gordura têm gastos diferentes, pois a massa magra é o que mais consome energia.
 - **BMR sem %BF** (fallback, Mifflin-St Jeor): homem `10*kg + 6.25*cm - 5*idade + 5`; mulher `... - 161`.
 - **Projeção por peso**: assume massa magra preservada (treino + proteína alta), então o %BF projetado cai junto com o peso.
@@ -189,9 +193,11 @@ Base científica (pesquisa 2026): perda segura de 0,5–1% do peso/semana; prote
 interface FoodEntry {
   id: string;
   name: string;
-  source: 'taco' | 'off' | 'custom';
-  grams: number;
+  source: 'taco' | 'off' | 'custom' | 'ai';
+  grams: number;    // equivalente em g/ml (base dos totais)
   per100: { kcal: number; proteinG: number; carbsG: number; fatG: number };
+  quantity?: number;               // como o usuário digitou
+  unit?: 'g' | 'ml' | 'porcao';
 }
 
 interface FoodDayLog {
@@ -199,7 +205,18 @@ interface FoodDayLog {
   date: string;
   entries: FoodEntry[];
 }
+
+// Alimento criado pelo usuário (reutilizável, aparece na busca)
+interface CustomFood {
+  id: string;
+  name: string;
+  per100: FoodPer100;
+  unit: 'g' | 'ml';       // base do per100
+  portionGrams?: number;  // habilita a unidade "porção"
+}
 ```
+
+- **Dieta por IA**: botão "Montar dieta com IA" gera um cardápio de 1 dia batendo as metas (kcal + macros) com preferências/restrições em texto livre; o resultado pode ser adicionado inteiro ao registro do dia (entradas `source: 'ai'`).
 
 ### Importação de plano por IA
 

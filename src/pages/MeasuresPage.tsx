@@ -1,14 +1,14 @@
 import { useRef, useState } from 'react';
 import { useStore } from '../store';
-import type { ActivityLevel, Measurement, Profile, Sex } from '../types';
+import type {
+  ActivityLevel,
+  Measurement,
+  Profile,
+  Sex,
+  WeightGoal,
+} from '../types';
 import { calcBodyFat } from '../bodyfat';
-import {
-  ACTIVITY_LABELS,
-  calcDietGoals,
-  caloriesForMonthlyFatLoss,
-  macrosForCalories,
-  projectedBodyFat,
-} from '../diet';
+import { ACTIVITY_LABELS, GOAL_LABELS, calcDietGoals, projectedBodyFat } from '../diet';
 import { exportData, importData, uid } from '../storage';
 import Charts from '../components/Charts';
 
@@ -230,8 +230,10 @@ function DietCard({
           <div className="label">kcal alvo</div>
         </div>
         <div className="stat">
-          <div className="value">{goals.weeklyLossKg}</div>
-          <div className="label">kg/semana</div>
+          <div className="value">{Math.abs(goals.weeklyChangeKg)}</div>
+          <div className="label">
+            {goals.goal === 'gain' ? 'kg/semana (ganho)' : goals.goal === 'maintain' ? 'manutenção' : 'kg/semana (perda)'}
+          </div>
         </div>
       </div>
 
@@ -250,8 +252,16 @@ function DietCard({
         </p>
       )}
 
-      <CalorieMacroCalculator tdee={goals.tdee} weight={currentWeight} sex={profile.sex} />
+      <p className="muted">
+        Objetivo: <strong>{GOAL_LABELS[goals.goal]}</strong> · macros{' '}
+        {goals.macroMode === 'percent'
+          ? 'definidos por percentual'
+          : 'por g/kg de peso (padrão)'}
+        . Ajuste em "Editar perfil".
+      </p>
 
+      {goals.goal === 'lose' && (
+      <>
       <h3>Metas conforme o peso cai</h3>
       <div className="table-scroll">
         <table className="goals-table">
@@ -298,68 +308,8 @@ function DietCard({
         Recalcule registrando novas medições. A linha destacada é o seu peso
         atual.
       </p>
-    </div>
-  );
-}
-
-function CalorieMacroCalculator({
-  tdee,
-  weight,
-  sex,
-}: {
-  tdee: number;
-  weight: number;
-  sex: Sex;
-}) {
-  const goalPerMonth = caloriesForMonthlyFatLoss(tdee, 4, sex);
-  const [calories, setCalories] = useState(String(goalPerMonth.target));
-
-  const kcal = +calories || 0;
-  const macros = macrosForCalories(weight, kcal);
-  const dailyDeficit = tdee - kcal;
-  const monthlyLossKg =
-    Math.round(((dailyDeficit * 30) / 7700) * 10) / 10;
-
-  return (
-    <div style={{ marginTop: 8 }}>
-      <h3>Calculadora de macros</h3>
-      <p className="muted">
-        Para perder <strong>4 kg de gordura por mês</strong> você precisaria de
-        cerca de <strong>{goalPerMonth.target} kcal/dia</strong> (déficit de{' '}
-        {goalPerMonth.dailyDeficit} kcal).{' '}
-        {goalPerMonth.belowFloor &&
-          `Isso ficaria abaixo do piso seguro de ${goalPerMonth.floor} kcal, então ajustamos para o piso — perder 4 kg/mês seria arriscado no seu caso.`}
-      </p>
-      <div className="field">
-        <label>Quantas calorias você vai consumir por dia?</label>
-        <input
-          type="number"
-          step={50}
-          value={calories}
-          onChange={(e) => setCalories(e.target.value)}
-        />
-      </div>
-      <div className="stat-grid">
-        <div className="stat">
-          <div className="value">{macros.proteinG} g</div>
-          <div className="label">Proteína</div>
-        </div>
-        <div className="stat">
-          <div className="value">{macros.carbsG} g</div>
-          <div className="label">Carboidrato</div>
-        </div>
-        <div className="stat">
-          <div className="value">{macros.fatG} g</div>
-          <div className="label">Gordura</div>
-        </div>
-      </div>
-      <p className="muted">
-        Com {kcal} kcal/dia: déficit de {dailyDeficit > 0 ? dailyDeficit : 0}{' '}
-        kcal → cerca de{' '}
-        <strong>{monthlyLossKg > 0 ? monthlyLossKg : 0} kg de gordura/mês</strong>
-        . Proteína e gordura são calculadas pelo seu peso ({weight} kg); o
-        carboidrato preenche o restante.
-      </p>
+      </>
+      )}
     </div>
   );
 }
@@ -586,20 +536,45 @@ function ProfileForm({
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>(
     initial?.activityLevel ?? 'sedentary',
   );
+  const [goal, setGoal] = useState<WeightGoal>(initial?.goal ?? 'lose');
   const [deficitPercent, setDeficitPercent] = useState(
     String(initial?.deficitPercent ?? 25),
   );
+  const [surplusPercent, setSurplusPercent] = useState(
+    String(initial?.surplusPercent ?? 10),
+  );
+  const [macroMode, setMacroMode] = useState<'gkg' | 'percent'>(
+    initial?.macroPercents ? 'percent' : 'gkg',
+  );
+  const [proteinPct, setProteinPct] = useState(
+    String(initial?.macroPercents?.proteinPct ?? 30),
+  );
+  const [carbsPct, setCarbsPct] = useState(
+    String(initial?.macroPercents?.carbsPct ?? 40),
+  );
+  const [fatPct, setFatPct] = useState(
+    String(initial?.macroPercents?.fatPct ?? 30),
+  );
+
+  const pctSum = +proteinPct + +carbsPct + +fatPct;
+  const pctInvalid = macroMode === 'percent' && Math.abs(pctSum - 100) > 1;
 
   function save() {
     const h = +heightCm;
-    if (h <= 0) return;
+    if (h <= 0 || pctInvalid) return;
     onSave({
       sex,
       heightCm: h,
       birthDate: birthDate || undefined,
       weightKg: weightKg === '' ? undefined : +weightKg,
       activityLevel,
+      goal,
       deficitPercent: +deficitPercent,
+      surplusPercent: +surplusPercent,
+      macroPercents:
+        macroMode === 'percent'
+          ? { proteinPct: +proteinPct, carbsPct: +carbsPct, fatPct: +fatPct }
+          : undefined,
     });
   }
 
@@ -664,17 +639,94 @@ function ProfileForm({
         </select>
       </div>
       <div className="field">
-        <label>Intensidade do déficit</label>
+        <label>O que você quer fazer com o peso?</label>
         <select
-          value={deficitPercent}
-          onChange={(e) => setDeficitPercent(e.target.value)}
+          value={goal}
+          onChange={(e) => setGoal(e.target.value as WeightGoal)}
         >
-          <option value="15">Leve (15%)</option>
-          <option value="20">Moderado (20%)</option>
-          <option value="25">Agressivo (25%)</option>
-          <option value="30">Máximo (30%)</option>
+          <option value="lose">Perder peso (déficit)</option>
+          <option value="maintain">Manter peso</option>
+          <option value="gain">Ganhar peso (superávit)</option>
         </select>
       </div>
+      {goal === 'lose' && (
+        <div className="field">
+          <label>Intensidade do déficit</label>
+          <select
+            value={deficitPercent}
+            onChange={(e) => setDeficitPercent(e.target.value)}
+          >
+            <option value="15">Leve (15%)</option>
+            <option value="20">Moderado (20%)</option>
+            <option value="25">Agressivo (25%)</option>
+            <option value="30">Máximo (30%)</option>
+          </select>
+        </div>
+      )}
+      {goal === 'gain' && (
+        <div className="field">
+          <label>Tamanho do superávit</label>
+          <select
+            value={surplusPercent}
+            onChange={(e) => setSurplusPercent(e.target.value)}
+          >
+            <option value="5">Conservador (5%)</option>
+            <option value="10">Moderado (10%)</option>
+            <option value="15">Agressivo (15%)</option>
+          </select>
+        </div>
+      )}
+
+      <div className="field">
+        <label>Distribuição dos macros</label>
+        <select
+          value={macroMode}
+          onChange={(e) => setMacroMode(e.target.value as 'gkg' | 'percent')}
+        >
+          <option value="gkg">Automática (g por kg de peso — recomendado)</option>
+          <option value="percent">Por percentual das calorias</option>
+        </select>
+      </div>
+      {macroMode === 'percent' && (
+        <div>
+          <div className="row">
+            <div className="field">
+              <label>Proteína %</label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={proteinPct}
+                onChange={(e) => setProteinPct(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label>Carbo %</label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={carbsPct}
+                onChange={(e) => setCarbsPct(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label>Gordura %</label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={fatPct}
+                onChange={(e) => setFatPct(e.target.value)}
+              />
+            </div>
+          </div>
+          <p className="muted" style={pctInvalid ? { color: 'var(--danger)' } : undefined}>
+            Soma: {pctSum}% {pctInvalid && '— precisa somar 100%'}
+          </p>
+        </div>
+      )}
+
       <div className="row">
         {onCancel && (
           <button className="btn-ghost" onClick={onCancel}>
@@ -683,7 +735,7 @@ function ProfileForm({
         )}
         <button
           className="btn-primary"
-          disabled={!(+heightCm > 0)}
+          disabled={!(+heightCm > 0) || pctInvalid}
           onClick={save}
         >
           Salvar perfil

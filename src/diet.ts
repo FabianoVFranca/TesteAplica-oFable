@@ -1,8 +1,14 @@
-import type { ActivityLevel, Profile, Sex } from './types';
+import type { ActivityLevel, Profile, WeightGoal } from './types';
 
 const KCAL_PER_KG_FAT = 7700;
 const PROTEIN_G_PER_KG = 1.8;
 const FAT_G_PER_KG = 0.7;
+
+export const GOAL_LABELS: Record<WeightGoal, string> = {
+  lose: 'Perder peso',
+  maintain: 'Manter peso',
+  gain: 'Ganhar peso',
+};
 
 export const ACTIVITY_FACTORS: Record<ActivityLevel, number> = {
   sedentary: 1.2,
@@ -26,10 +32,13 @@ export interface DietGoals {
   proteinG: number;
   fatG: number;
   carbsG: number;
-  weeklyLossKg: number;
+  /** positivo = perdendo; negativo = ganhando */
+  weeklyChangeKg: number;
   flooredToSafeMinimum: boolean;
   formula: 'katch-mcardle' | 'mifflin-st-jeor';
   leanMassKg: number | null;
+  goal: WeightGoal;
+  macroMode: 'gkg' | 'percent';
 }
 
 function ageFromBirthDate(birthDate: string): number {
@@ -84,21 +93,47 @@ export function calcDietGoals(
   }
   const tdee = bmr * ACTIVITY_FACTORS[profile.activityLevel];
 
-  const deficit = (profile.deficitPercent ?? 25) / 100;
-  const rawTarget = tdee * (1 - deficit);
+  // Calorias alvo conforme o objetivo (perder / manter / ganhar)
+  const goal: WeightGoal = profile.goal ?? 'lose';
+  let rawTarget: number;
+  if (goal === 'lose') {
+    rawTarget = tdee * (1 - (profile.deficitPercent ?? 25) / 100);
+  } else if (goal === 'gain') {
+    rawTarget = tdee * (1 + (profile.surplusPercent ?? 10) / 100);
+  } else {
+    rawTarget = tdee;
+  }
   const floor = profile.sex === 'male' ? 1500 : 1200;
   const flooredToSafeMinimum = rawTarget < floor;
   const targetCalories = Math.max(rawTarget, floor);
 
-  const proteinG = Math.round(PROTEIN_G_PER_KG * weight);
-  const fatG = Math.round(FAT_G_PER_KG * weight);
-  const carbsG = Math.max(
-    0,
-    Math.round((targetCalories - proteinG * 4 - fatG * 9) / 4),
-  );
+  // Macros: por % das calorias (se configurado e somando ~100) ou por g/kg
+  const pct = profile.macroPercents;
+  const pctValid =
+    !!pct &&
+    pct.proteinPct > 0 &&
+    pct.carbsPct >= 0 &&
+    pct.fatPct > 0 &&
+    Math.abs(pct.proteinPct + pct.carbsPct + pct.fatPct - 100) <= 1;
 
-  const dailyDeficit = tdee - targetCalories;
-  const weeklyLossKg = (dailyDeficit * 7) / KCAL_PER_KG_FAT;
+  let proteinG: number;
+  let fatG: number;
+  let carbsG: number;
+  if (pctValid) {
+    proteinG = Math.round((targetCalories * pct.proteinPct) / 100 / 4);
+    carbsG = Math.round((targetCalories * pct.carbsPct) / 100 / 4);
+    fatG = Math.round((targetCalories * pct.fatPct) / 100 / 9);
+  } else {
+    proteinG = Math.round(PROTEIN_G_PER_KG * weight);
+    fatG = Math.round(FAT_G_PER_KG * weight);
+    carbsG = Math.max(
+      0,
+      Math.round((targetCalories - proteinG * 4 - fatG * 9) / 4),
+    );
+  }
+
+  const dailyDelta = tdee - targetCalories;
+  const weeklyChangeKg = (dailyDelta * 7) / KCAL_PER_KG_FAT;
 
   return {
     age,
@@ -108,10 +143,12 @@ export function calcDietGoals(
     proteinG,
     fatG,
     carbsG,
-    weeklyLossKg: Math.round(weeklyLossKg * 100) / 100,
+    weeklyChangeKg: Math.round(weeklyChangeKg * 100) / 100,
     flooredToSafeMinimum,
     formula,
     leanMassKg,
+    goal,
+    macroMode: pctValid ? 'percent' : 'gkg',
   };
 }
 
@@ -127,61 +164,3 @@ export function projectedBodyFat(
   return ((projectedWeightKg - leanMassKg) / projectedWeightKg) * 100;
 }
 
-export interface MacroSplit {
-  proteinG: number;
-  fatG: number;
-  carbsG: number;
-  proteinKcal: number;
-  fatKcal: number;
-  carbsKcal: number;
-}
-
-/**
- * Macros para um total de calorias que o usuário escolhe consumir.
- * Proteína e gordura escalam com o peso; o carboidrato preenche o resto.
- */
-export function macrosForCalories(
-  weightKg: number,
-  calories: number,
-): MacroSplit {
-  const proteinG = Math.round(PROTEIN_G_PER_KG * weightKg);
-  const fatG = Math.round(FAT_G_PER_KG * weightKg);
-  const proteinKcal = proteinG * 4;
-  const fatKcal = fatG * 9;
-  const carbsG = Math.max(0, Math.round((calories - proteinKcal - fatKcal) / 4));
-  return {
-    proteinG,
-    fatG,
-    carbsG,
-    proteinKcal,
-    fatKcal,
-    carbsKcal: carbsG * 4,
-  };
-}
-
-export interface MonthlyLossTarget {
-  dailyDeficit: number;
-  target: number;
-  belowFloor: boolean;
-  floor: number;
-}
-
-/**
- * Calorias diárias para perder X kg de gordura por mês (30 dias),
- * respeitando o piso de segurança.
- */
-export function caloriesForMonthlyFatLoss(
-  tdee: number,
-  kgPerMonth: number,
-  sex: Sex,
-): MonthlyLossTarget {
-  const dailyDeficit = (kgPerMonth * KCAL_PER_KG_FAT) / 30;
-  const raw = tdee - dailyDeficit;
-  const floor = sex === 'male' ? 1500 : 1200;
-  return {
-    dailyDeficit: Math.round(dailyDeficit),
-    target: Math.round(Math.max(raw, floor)),
-    belowFloor: raw < floor,
-    floor,
-  };
-}

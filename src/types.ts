@@ -37,11 +37,13 @@ export interface ExerciseTemplate {
   // cardio
   durationMin?: number;
   distanceKm?: number;
+  inclinePercent?: number;
 }
 
 export interface WorkoutTemplate {
   id: string;
   name: string;
+  description?: string;
   exercises: ExerciseTemplate[];
   createdAt: string;
   updatedAt: string;
@@ -64,6 +66,8 @@ export interface SessionExercise {
   // cardio (realizado)
   durationMin?: number | null;
   distanceKm?: number | null;
+  inclinePercent?: number | null;
+  caloriesKcal?: number | null; // calorias medidas pelo relógio
   completedAt?: string | null;
 }
 
@@ -97,13 +101,24 @@ export type Sex = 'male' | 'female';
 
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active';
 
+export type WeightGoal = 'lose' | 'maintain' | 'gain';
+
+export interface MacroPercents {
+  proteinPct: number;
+  carbsPct: number;
+  fatPct: number;
+}
+
 export interface Profile {
   sex: Sex;
   heightCm: number;
   birthDate?: string;
   weightKg?: number;
   activityLevel?: ActivityLevel;
-  deficitPercent?: number;
+  goal?: WeightGoal; // perder, manter ou ganhar peso (default: lose)
+  deficitPercent?: number; // usado quando goal = lose
+  surplusPercent?: number; // usado quando goal = gain
+  macroPercents?: MacroPercents; // se definido, macros por % das kcal (senão g/kg)
 }
 
 export interface FoodPer100 {
@@ -113,20 +128,34 @@ export interface FoodPer100 {
   fatG: number;
 }
 
-export type FoodSource = 'taco' | 'off' | 'custom';
+export type FoodSource = 'taco' | 'off' | 'custom' | 'ai';
+
+export type FoodUnit = 'g' | 'ml' | 'porcao';
 
 export interface FoodEntry {
   id: string;
   name: string;
   source: FoodSource;
-  grams: number;
+  grams: number; // equivalente em g/ml (base dos totais)
   per100: FoodPer100;
+  // como o usuário digitou (entradas antigas só têm grams)
+  quantity?: number;
+  unit?: FoodUnit;
 }
 
 export interface FoodDayLog {
   id: string; // YYYY-MM-DD (um doc por dia)
   date: string; // YYYY-MM-DD
   entries: FoodEntry[];
+}
+
+// Alimento criado pelo usuário (reutilizável)
+export interface CustomFood {
+  id: string;
+  name: string;
+  per100: FoodPer100;
+  unit: 'g' | 'ml'; // base do per100 (100 g ou 100 ml)
+  portionGrams?: number; // "1 porção = X g/ml" (habilita a unidade porção)
 }
 
 export interface AppData {
@@ -136,4 +165,5 @@ export interface AppData {
   sessions: WorkoutSession[];
   measurements: Measurement[];
   foodLogs: FoodDayLog[];
+  customFoods: CustomFood[];
 }

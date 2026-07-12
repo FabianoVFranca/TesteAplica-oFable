@@ -12,7 +12,7 @@ interface Props {
   template: WorkoutTemplate;
   initialSession?: WorkoutSession;
   draftKey?: string;
-  onFinish: (session: WorkoutSession, updateTemplate: boolean) => void;
+  onFinish: (session: WorkoutSession) => void;
   onCancel: () => void;
 }
 
@@ -34,6 +34,8 @@ function buildSession(template: WorkoutTemplate): WorkoutSession {
           sets: [],
           durationMin: ex.durationMin ?? null,
           distanceKm: ex.distanceKm ?? null,
+          inclinePercent: ex.inclinePercent ?? null,
+          caloriesKcal: null,
           completedAt: null,
         };
       }
@@ -147,6 +149,39 @@ export default function SessionRunner({
     if (rest > 0) setTimer(rest);
   }
 
+  function addSet(exIdx: number) {
+    setSession((s) => ({
+      ...s,
+      exercises: s.exercises.map((ex, i) => {
+        if (i !== exIdx) return ex;
+        const last = ex.sets[ex.sets.length - 1];
+        return {
+          ...ex,
+          sets: [
+            ...ex.sets,
+            {
+              plannedReps: last?.plannedReps ?? 10,
+              actualReps: last?.actualReps ?? last?.plannedReps ?? 10,
+              weight: last?.weight ?? null,
+              completedAt: null,
+            },
+          ],
+        };
+      }),
+    }));
+  }
+
+  function removeSet(exIdx: number) {
+    setSession((s) => ({
+      ...s,
+      exercises: s.exercises.map((ex, i) =>
+        i === exIdx && ex.sets.length > 1
+          ? { ...ex, sets: ex.sets.slice(0, -1) }
+          : ex,
+      ),
+    }));
+  }
+
   const totalUnits = useMemo(
     () =>
       session.exercises.reduce(
@@ -170,37 +205,13 @@ export default function SessionRunner({
     [session],
   );
 
-  const changedFromTemplate = useMemo(() => {
-    return session.exercises.some((ex) => {
-      const tpl = template.exercises.find((t) => t.id === ex.exerciseId);
-      if (!tpl) return false;
-      if (ex.type === 'cardio') {
-        return (
-          (ex.durationMin ?? undefined) !== tpl.durationMin ||
-          (ex.distanceKm ?? undefined) !== tpl.distanceKm
-        );
-      }
-      return ex.sets.some(
-        (set) =>
-          (set.weight ?? undefined) !== tpl.weight ||
-          (set.actualReps ?? tpl.reps) !== tpl.reps,
-      );
-    });
-  }, [session, template]);
-
   function finish() {
     const finished: WorkoutSession = {
       ...session,
       finishedAt: new Date().toISOString(),
     };
-    let updateTemplate = false;
-    if (changedFromTemplate) {
-      updateTemplate = window.confirm(
-        'Você alterou os valores planejados. Deseja atualizar o treino salvo com os novos valores?',
-      );
-    }
     clearDraft();
-    onFinish(finished, updateTemplate);
+    onFinish(finished);
   }
 
   function cancel() {
@@ -268,6 +279,39 @@ export default function SessionRunner({
                     onChange={(e) =>
                       updateCardio(exIdx, {
                         distanceKm:
+                          e.target.value === '' ? null : +e.target.value,
+                      })
+                    }
+                  />
+                </div>
+              </div>
+              <div className="row">
+                <div className="field">
+                  <label>Inclinação (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.5}
+                    value={ex.inclinePercent ?? ''}
+                    placeholder="—"
+                    onChange={(e) =>
+                      updateCardio(exIdx, {
+                        inclinePercent:
+                          e.target.value === '' ? null : +e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Calorias (relógio)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={ex.caloriesKcal ?? ''}
+                    placeholder="—"
+                    onChange={(e) =>
+                      updateCardio(exIdx, {
+                        caloriesKcal:
                           e.target.value === '' ? null : +e.target.value,
                       })
                     }
@@ -344,6 +388,18 @@ export default function SessionRunner({
                   </div>
                 );
               })}
+              <div className="row" style={{ marginTop: 6 }}>
+                <button
+                  className="btn-ghost btn-sm"
+                  disabled={ex.sets.length <= 1}
+                  onClick={() => removeSet(exIdx)}
+                >
+                  − série
+                </button>
+                <button className="btn-ghost btn-sm" onClick={() => addSet(exIdx)}>
+                  + série
+                </button>
+              </div>
             </div>
           )}
         </div>

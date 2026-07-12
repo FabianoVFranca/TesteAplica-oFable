@@ -65,9 +65,11 @@ export default function WorkoutPage() {
   }
 
 
-  function handleFinish(session: WorkoutSession, updateTemplate: boolean) {
+  // A progressão fica guardada para o próximo treino: ao finalizar, o card
+  // é atualizado automaticamente com pesos, reps e nº de séries da sessão.
+  function handleFinish(session: WorkoutSession) {
     addSession(session);
-    if (updateTemplate && activeTemplate) {
+    if (activeTemplate) {
       const updated: WorkoutTemplate = {
         ...activeTemplate,
         updatedAt: new Date().toISOString(),
@@ -81,12 +83,17 @@ export default function WorkoutPage() {
               ...ex,
               durationMin: sessionEx.durationMin ?? ex.durationMin,
               distanceKm: sessionEx.distanceKm ?? ex.distanceKm,
+              inclinePercent: sessionEx.inclinePercent ?? ex.inclinePercent,
             };
           }
           if (sessionEx.sets.length === 0) return ex;
-          const last = sessionEx.sets[sessionEx.sets.length - 1];
+          const doneSets = sessionEx.sets.filter((s) => s.completedAt);
+          const last =
+            doneSets[doneSets.length - 1] ??
+            sessionEx.sets[sessionEx.sets.length - 1];
           return {
             ...ex,
+            sets: sessionEx.sets.length,
             weight: last.weight ?? ex.weight,
             reps: last.actualReps ?? ex.reps,
           };
@@ -200,6 +207,7 @@ export default function WorkoutPage() {
                   <h3>{t.name}</h3>
                   <span className="tag">{t.exercises.length} exercícios</span>
                 </div>
+                {t.description && <p>{t.description}</p>}
                 <p className="muted">
                   {t.exercises.map((e) => e.name).join(' · ')}
                 </p>
@@ -306,9 +314,17 @@ export default function WorkoutPage() {
                           <strong>{ex.name}</strong>
                           <div className="muted">
                             {ex.type === 'cardio'
-                              ? `${ex.distanceKm ?? '—'} km em ${
-                                  ex.durationMin ?? '—'
-                                } min`
+                              ? [
+                                  `${ex.distanceKm ?? '—'} km em ${ex.durationMin ?? '—'} min`,
+                                  ex.inclinePercent
+                                    ? `inclinação ${ex.inclinePercent}%`
+                                    : null,
+                                  ex.caloriesKcal
+                                    ? `${ex.caloriesKcal} kcal`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')
                               : ex.sets
                                   .map(
                                     (set) =>
