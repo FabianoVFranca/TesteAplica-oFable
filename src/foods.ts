@@ -57,9 +57,17 @@ function offToResult(p: OffProduct): FoodResult | null {
   };
 }
 
-const OFF_HEADERS = {
-  'X-User-Agent': 'TreinoEMedidas/1.0 (app pessoal; github.io)',
-};
+// Sem headers customizados: eles disparam preflight (OPTIONS) no navegador,
+// que o servidor do OFF nem sempre responde. Requisição "simples" evita isso.
+
+export class OffUnavailableError extends Error {
+  constructor() {
+    super(
+      'A busca por nome do Open Food Facts está fora do ar no momento (é um serviço gratuito e instável). A busca por código de barras costuma continuar funcionando — ou tente de novo mais tarde.',
+    );
+    this.name = 'OffUnavailableError';
+  }
+}
 
 /**
  * Busca produtos embalados no Open Food Facts.
@@ -74,34 +82,56 @@ export async function searchOpenFoodFacts(query: string): Promise<FoodResult[]> 
   if (isBarcode) {
     const res = await fetch(
       `https://world.openfoodfacts.org/api/v2/product/${q}.json?fields=product_name,brands,nutriments`,
-      { headers: OFF_HEADERS },
     );
+    if (!res.ok) throw new OffUnavailableError();
     const json = (await res.json()) as { status: number; product?: OffProduct };
     if (json.status !== 1 || !json.product) return [];
     const r = offToResult(json.product);
     return r ? [r] : [];
   }
 
-  const params = new URLSearchParams({
-    search_terms: q,
-    search_simple: '1',
-    action: 'process',
-    json: '1',
-    page_size: '15',
-    fields: 'product_name,brands,nutriments',
-    // prioriza produtos vendidos no Brasil
-    tagtype_0: 'countries',
-    tag_contains_0: 'contains',
-    tag_0: 'brazil',
-  });
-  const res = await fetch(
-    `https://world.openfoodfacts.org/cgi/search.pl?${params}`,
-    { headers: OFF_HEADERS },
-  );
-  const json = (await res.json()) as { products?: OffProduct[] };
-  return (json.products ?? [])
-    .map(offToResult)
-    .filter((r): r is FoodResult => r !== null);
+  // 1ª tentativa: busca legada (search.pl)
+  try {
+    const params = new URLSearchParams({
+      search_terms: q,
+      search_simple: '1',
+      action: 'process',
+      json: '1',
+      page_size: '15',
+      fields: 'product_name,brands,nutriments',
+      tagtype_0: 'countries',
+      tag_contains_0: 'contains',
+      tag_0: 'brazil',
+    });
+    const res = await fetch(
+      `https://world.openfoodfacts.org/cgi/search.pl?${params}`,
+    );
+    if (res.ok) {
+      const json = (await res.json()) as { products?: OffProduct[] };
+      return (json.products ?? [])
+        .map(offToResult)
+        .filter((r): r is FoodResult => r !== null);
+    }
+  } catch {
+    /* tenta o próximo endpoint */
+  }
+
+  // 2ª tentativa: Search-a-licious (busca nova do OFF)
+  try {
+    const res = await fetch(
+      `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=15`,
+    );
+    if (res.ok) {
+      const json = (await res.json()) as { hits?: OffProduct[] };
+      return (json.hits ?? [])
+        .map(offToResult)
+        .filter((r): r is FoodResult => r !== null);
+    }
+  } catch {
+    /* ambos falharam */
+  }
+
+  throw new OffUnavailableError();
 }
 
 export function scaleEntry(per100: FoodPer100, grams: number): FoodPer100 {

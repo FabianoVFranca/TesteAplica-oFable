@@ -200,8 +200,12 @@ function FoodSearch({
     setOffResults(null);
     try {
       setOffResults(await searchOpenFoodFacts(query));
-    } catch {
-      window.alert('Falha na busca online. Verifique sua conexão.');
+    } catch (err) {
+      window.alert(
+        err instanceof Error
+          ? err.message
+          : 'Falha na busca online. Verifique sua conexão.',
+      );
     } finally {
       setOffLoading(false);
     }

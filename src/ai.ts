@@ -64,6 +64,66 @@ function getModel(): GenerativeModel {
   return model;
 }
 
+// ===== Chave pessoal do Google AI Studio (grátis) =====
+// Fica salva apenas neste navegador (localStorage), nunca vai para o código.
+
+const GEMINI_KEY_STORAGE = 'gemini-api-key';
+
+export function getSavedGeminiKey(): string | null {
+  try {
+    return localStorage.getItem(GEMINI_KEY_STORAGE);
+  } catch {
+    return null;
+  }
+}
+
+export function saveGeminiKey(key: string): void {
+  try {
+    if (key.trim()) localStorage.setItem(GEMINI_KEY_STORAGE, key.trim());
+    else localStorage.removeItem(GEMINI_KEY_STORAGE);
+  } catch {
+    /* ignore */
+  }
+}
+
+async function generateWithPersonalKey(
+  prompt: string,
+  key: string,
+): Promise<string> {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { response_mime_type: 'application/json' },
+      }),
+    },
+  );
+  if (!res.ok) {
+    if (res.status === 400 || res.status === 403) {
+      throw new Error(
+        'Chave do Google AI Studio inválida ou sem permissão. Gere uma nova em aistudio.google.com/apikey e salve de novo.',
+      );
+    }
+    if (res.status === 429) {
+      throw new Error(
+        'Limite gratuito do Gemini atingido por agora. Aguarde um minuto e tente de novo.',
+      );
+    }
+    throw new Error(`Falha na API do Gemini (HTTP ${res.status}).`);
+  }
+  const json = (await res.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+  };
+  const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) throw new Error('A IA não retornou conteúdo. Tente novamente.');
+  // Remove cercas de código caso o modelo as inclua
+  return text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+}
+
 interface AiExercise {
   name: string;
   type: 'strength' | 'cardio';
@@ -115,23 +175,37 @@ function toTemplate(w: AiWorkout, now: string): WorkoutTemplate | null {
   };
 }
 
+/** Erro que indica que vale configurar a chave pessoal do AI Studio. */
+export class AiNotConfiguredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AiNotConfiguredError';
+  }
+}
+
 export async function parseWorkoutPlanWithAI(
   planText: string,
 ): Promise<WorkoutTemplate[]> {
+  const prompt = `Converta este plano de treino em cards:\n\n${planText}`;
+  const personalKey = getSavedGeminiKey();
+
   let raw: string;
-  try {
-    const result = await getModel().generateContent(
-      `Converta este plano de treino em cards:\n\n${planText}`,
-    );
-    raw = result.response.text();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (/not.?enabled|permission|403|api.?not|fetch/i.test(msg)) {
-      throw new Error(
-        'O serviço de IA não está ativado no Firebase. No console do Firebase, abra "AI Logic" e ative com a opção "Gemini Developer API" (grátis). Depois tente de novo.',
-      );
+  if (personalKey) {
+    // Gemini gratuito da conta do usuário (chave do Google AI Studio)
+    raw = await generateWithPersonalKey(prompt, personalKey);
+  } else {
+    try {
+      const result = await getModel().generateContent(prompt);
+      raw = result.response.text();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/not.?enabled|permission|403|api.?not|fetch/i.test(msg)) {
+        throw new AiNotConfiguredError(
+          'A IA ainda não está configurada. Opção 1 (recomendada): cole abaixo uma chave gratuita do Google AI Studio (aistudio.google.com/apikey) — fica salva só neste aparelho. Opção 2: ative "AI Logic" no console do Firebase.',
+        );
+      }
+      throw new Error(`Falha ao consultar a IA: ${msg}`);
     }
-    throw new Error(`Falha ao consultar a IA: ${msg}`);
   }
 
   let parsed: AiWorkout[];

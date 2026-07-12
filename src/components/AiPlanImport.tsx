@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import type { WorkoutTemplate } from '../types';
-import { parseWorkoutPlanWithAI } from '../ai';
+import {
+  AiNotConfiguredError,
+  getSavedGeminiKey,
+  parseWorkoutPlanWithAI,
+  saveGeminiKey,
+} from '../ai';
 
 interface Props {
   onCreate: (templates: WorkoutTemplate[]) => void;
@@ -11,6 +16,8 @@ export default function AiPlanImport({ onCreate }: Props) {
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showKeyField, setShowKeyField] = useState(false);
+  const [keyInput, setKeyInput] = useState('');
 
   async function run() {
     setLoading(true);
@@ -31,6 +38,7 @@ export default function AiPlanImport({ onCreate }: Props) {
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erro inesperado.');
+      if (e instanceof AiNotConfiguredError) setShowKeyField(true);
     } finally {
       setLoading(false);
     }
@@ -48,6 +56,8 @@ export default function AiPlanImport({ onCreate }: Props) {
     );
   }
 
+  const hasKey = !!getSavedGeminiKey();
+
   return (
     <div className="card" style={{ marginTop: 8 }}>
       <h3>Criar cards com IA</h3>
@@ -55,6 +65,7 @@ export default function AiPlanImport({ onCreate }: Props) {
         Cole seu plano de treino (de um guia, planilha, nutricionista ou do
         TREINO.md). A IA identifica os dias, exercícios, séries, repetições e
         descanso, e separa o cardio em cards próprios.
+        {hasKey && ' Usando o Gemini gratuito da sua conta.'}
       </p>
       <div className="field">
         <textarea
@@ -71,7 +82,48 @@ export default function AiPlanImport({ onCreate }: Props) {
           {error}
         </p>
       )}
-      <div className="row">
+
+      {(showKeyField || hasKey) && (
+        <div className="field">
+          <label>
+            Chave do Google AI Studio (grátis em aistudio.google.com/apikey)
+            {hasKey && ' — já salva neste aparelho'}
+          </label>
+          <div className="row">
+            <input
+              type="password"
+              placeholder={hasKey ? '••••••••••••' : 'Cole a chave AIza…'}
+              value={keyInput}
+              onChange={(e) => setKeyInput(e.target.value)}
+            />
+            <button
+              className="btn-ghost btn-sm"
+              style={{ flex: '0 0 auto' }}
+              onClick={() => {
+                saveGeminiKey(keyInput);
+                setKeyInput('');
+                setError(
+                  keyInput.trim()
+                    ? null
+                    : 'Chave removida. A IA voltará a usar o Firebase AI Logic.',
+                );
+              }}
+            >
+              {keyInput.trim() ? 'Salvar chave' : 'Remover'}
+            </button>
+          </div>
+        </div>
+      )}
+      {!showKeyField && !hasKey && (
+        <button
+          className="btn-ghost btn-sm"
+          onClick={() => setShowKeyField(true)}
+        >
+          Usar minha chave do Gemini (grátis)
+        </button>
+      )}
+
+      <div className="row" style={{ marginTop: 10 }}>
         <button
           className="btn-ghost"
           disabled={loading}
