@@ -32,6 +32,7 @@ const METRICS: Metric[] = [
   { key: 'weightKg', label: 'Peso (kg)', color: '#6ee7a8' },
   { key: 'waistCm', label: 'Cintura (cm)', color: '#ffb454' },
   { key: 'chestCm', label: 'Peito (cm)', color: '#ff5c6c' },
+  { key: 'shoulderCm', label: 'Ombro (cm)', color: '#fb923c' },
   { key: 'armCm', label: 'Braço (cm)', color: '#c084fc' },
   { key: 'thighCm', label: 'Perna (cm)', color: '#38bdf8' },
   { key: 'hipCm', label: 'Quadril (cm)', color: '#f472b6' },

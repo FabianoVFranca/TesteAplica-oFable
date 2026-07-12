@@ -2,7 +2,12 @@ import { useRef, useState } from 'react';
 import { useStore } from '../store';
 import type { ActivityLevel, Measurement, Profile, Sex } from '../types';
 import { calcBodyFat } from '../bodyfat';
-import { ACTIVITY_LABELS, calcDietGoals } from '../diet';
+import {
+  ACTIVITY_LABELS,
+  calcDietGoals,
+  caloriesForMonthlyFatLoss,
+  macrosForCalories,
+} from '../diet';
 import { exportData, importData, uid } from '../storage';
 import Charts from '../components/Charts';
 
@@ -128,6 +133,7 @@ export default function MeasuresPage() {
                 <div className="muted">
                   {[
                     m.waistCm && `cintura ${m.waistCm}`,
+                    m.shoulderCm && `ombro ${m.shoulderCm}`,
                     m.chestCm && `peito ${m.chestCm}`,
                     m.armCm && `braço ${m.armCm}`,
                     m.thighCm && `perna ${m.thighCm}`,
@@ -209,38 +215,20 @@ function DietCard({
       <h2>Metas de dieta</h2>
       <div className="stat-grid">
         <div className="stat">
-          <div className="value">{goals.targetCalories}</div>
-          <div className="label">kcal/dia</div>
-        </div>
-        <div className="stat">
           <div className="value">{goals.tdee}</div>
           <div className="label">Gasto (TDEE)</div>
+        </div>
+        <div className="stat">
+          <div className="value">{goals.targetCalories}</div>
+          <div className="label">kcal alvo</div>
         </div>
         <div className="stat">
           <div className="value">{goals.weeklyLossKg}</div>
           <div className="label">kg/semana</div>
         </div>
       </div>
-      <div className="stat-grid">
-        <div className="stat">
-          <div className="value">{goals.proteinG} g</div>
-          <div className="label">Proteína</div>
-        </div>
-        <div className="stat">
-          <div className="value">{goals.carbsG} g</div>
-          <div className="label">Carboidrato</div>
-        </div>
-        <div className="stat">
-          <div className="value">{goals.fatG} g</div>
-          <div className="label">Gordura</div>
-        </div>
-      </div>
-      {goals.flooredToSafeMinimum && (
-        <p className="muted">
-          Ajustado para o piso de segurança calórico. Não vá abaixo disso sem
-          acompanhamento profissional.
-        </p>
-      )}
+
+      <CalorieMacroCalculator tdee={goals.tdee} weight={currentWeight} sex={profile.sex} />
 
       <h3>Metas conforme o peso cai</h3>
       <div className="table-scroll">
@@ -280,6 +268,68 @@ function DietCard({
   );
 }
 
+function CalorieMacroCalculator({
+  tdee,
+  weight,
+  sex,
+}: {
+  tdee: number;
+  weight: number;
+  sex: Sex;
+}) {
+  const goalPerMonth = caloriesForMonthlyFatLoss(tdee, 4, sex);
+  const [calories, setCalories] = useState(String(goalPerMonth.target));
+
+  const kcal = +calories || 0;
+  const macros = macrosForCalories(weight, kcal);
+  const dailyDeficit = tdee - kcal;
+  const monthlyLossKg =
+    Math.round(((dailyDeficit * 30) / 7700) * 10) / 10;
+
+  return (
+    <div style={{ marginTop: 8 }}>
+      <h3>Calculadora de macros</h3>
+      <p className="muted">
+        Para perder <strong>4 kg de gordura por mês</strong> você precisaria de
+        cerca de <strong>{goalPerMonth.target} kcal/dia</strong> (déficit de{' '}
+        {goalPerMonth.dailyDeficit} kcal).{' '}
+        {goalPerMonth.belowFloor &&
+          `Isso ficaria abaixo do piso seguro de ${goalPerMonth.floor} kcal, então ajustamos para o piso — perder 4 kg/mês seria arriscado no seu caso.`}
+      </p>
+      <div className="field">
+        <label>Quantas calorias você vai consumir por dia?</label>
+        <input
+          type="number"
+          step={50}
+          value={calories}
+          onChange={(e) => setCalories(e.target.value)}
+        />
+      </div>
+      <div className="stat-grid">
+        <div className="stat">
+          <div className="value">{macros.proteinG} g</div>
+          <div className="label">Proteína</div>
+        </div>
+        <div className="stat">
+          <div className="value">{macros.carbsG} g</div>
+          <div className="label">Carboidrato</div>
+        </div>
+        <div className="stat">
+          <div className="value">{macros.fatG} g</div>
+          <div className="label">Gordura</div>
+        </div>
+      </div>
+      <p className="muted">
+        Com {kcal} kcal/dia: déficit de {dailyDeficit > 0 ? dailyDeficit : 0}{' '}
+        kcal → cerca de{' '}
+        <strong>{monthlyLossKg > 0 ? monthlyLossKg : 0} kg de gordura/mês</strong>
+        . Proteína e gordura são calculadas pelo seu peso ({weight} kg); o
+        carboidrato preenche o restante.
+      </p>
+    </div>
+  );
+}
+
 function MeasurementForm({
   profile,
   onAdd,
@@ -295,6 +345,7 @@ function MeasurementForm({
   const [chestCm, setChestCm] = useState('');
   const [armCm, setArmCm] = useState('');
   const [thighCm, setThighCm] = useState('');
+  const [shoulderCm, setShoulderCm] = useState('');
 
   const preview = calcBodyFat({
     sex: profile.sex,
@@ -325,6 +376,7 @@ function MeasurementForm({
       chestCm: chestCm === '' ? undefined : +chestCm,
       armCm: armCm === '' ? undefined : +armCm,
       thighCm: thighCm === '' ? undefined : +thighCm,
+      shoulderCm: shoulderCm === '' ? undefined : +shoulderCm,
     });
     setWeightKg('');
     setNeckCm('');
@@ -333,6 +385,7 @@ function MeasurementForm({
     setChestCm('');
     setArmCm('');
     setThighCm('');
+    setShoulderCm('');
   }
 
   return (
@@ -392,6 +445,15 @@ function MeasurementForm({
       <h3>Medidas extras (opcional)</h3>
       <div className="row">
         <div className="field">
+          <label>Ombro (cm)</label>
+          <input
+            type="number"
+            step={0.1}
+            value={shoulderCm}
+            onChange={(e) => setShoulderCm(e.target.value)}
+          />
+        </div>
+        <div className="field">
           <label>Peito (cm)</label>
           <input
             type="number"
@@ -400,6 +462,8 @@ function MeasurementForm({
             onChange={(e) => setChestCm(e.target.value)}
           />
         </div>
+      </div>
+      <div className="row">
         <div className="field">
           <label>Braço (cm)</label>
           <input

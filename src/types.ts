@@ -64,6 +64,7 @@ export interface Measurement {
   chestCm?: number;
   armCm?: number;
   thighCm?: number;
+  shoulderCm?: number;
 }
 
 export type Sex = 'male' | 'female';

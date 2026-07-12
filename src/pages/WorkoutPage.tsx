@@ -4,6 +4,7 @@ import type { WorkoutSession, WorkoutTemplate } from '../types';
 import { exportData } from '../storage';
 import TemplateEditor from '../components/TemplateEditor';
 import SessionRunner from '../components/SessionRunner';
+import { buildStarterWorkouts } from '../starterWorkouts';
 
 type Tab = 'templates' | 'session' | 'history';
 
@@ -28,6 +29,16 @@ export default function WorkoutPage() {
     saveTemplate(template);
     setEditing(null);
     setCreating(false);
+  }
+
+  function loadStarterPlan() {
+    if (
+      window.confirm(
+        'Carregar o plano do TREINO.md? Serão criados 6 treinos (4 de musculação + 2 de cardio) na sua conta.',
+      )
+    ) {
+      buildStarterWorkouts().forEach(saveTemplate);
+    }
   }
 
   function handleFinish(session: WorkoutSession, updateTemplate: boolean) {
@@ -119,6 +130,13 @@ export default function WorkoutPage() {
             onClick={() => setCreating(true)}
           >
             + Novo treino
+          </button>
+          <button
+            className="btn-ghost btn-block"
+            style={{ marginTop: 8 }}
+            onClick={loadStarterPlan}
+          >
+            Carregar plano do TREINO.md
           </button>
           <div className="divider" />
           {data.templates.length === 0 ? (
