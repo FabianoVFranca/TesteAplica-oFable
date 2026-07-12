@@ -67,7 +67,7 @@ export default function WorkoutPage() {
   function loadStarterPlan() {
     if (
       window.confirm(
-        'Carregar o plano do TREINO.md? Serão criados 6 treinos (4 de musculação + 2 de cardio) na sua conta.',
+        'Carregar o plano do TREINO.md? Serão criados 8 cards (5 de musculação + 1 de abs + 2 de cardio) na sua conta.',
       )
     ) {
       buildStarterWorkouts().forEach(saveTemplate);
