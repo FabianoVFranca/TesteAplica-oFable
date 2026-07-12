@@ -60,6 +60,10 @@ export interface Measurement {
   waistCm: number;
   hipCm?: number;
   bodyFatPercent: number;
+  // medidas extras (opcionais)
+  chestCm?: number;
+  armCm?: number;
+  thighCm?: number;
 }
 
 export type Sex = 'male' | 'female';

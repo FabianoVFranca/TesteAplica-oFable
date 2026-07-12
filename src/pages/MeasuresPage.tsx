@@ -65,7 +65,8 @@ export default function MeasuresPage() {
     );
   }
 
-  const goals = calcDietGoals(data.profile, last?.weightKg);
+  const currentWeight = last?.weightKg ?? data.profile.weightKg;
+  const goals = calcDietGoals(data.profile, currentWeight);
 
   return (
     <div className="page">
@@ -101,7 +102,11 @@ export default function MeasuresPage() {
         </div>
       )}
 
-      <DietCard goals={goals} />
+      <DietCard
+        goals={goals}
+        profile={data.profile}
+        currentWeight={currentWeight}
+      />
 
       <MeasurementForm profile={data.profile} onAdd={addMeasurement} />
 
@@ -119,6 +124,17 @@ export default function MeasuresPage() {
                 <strong>{new Date(m.date).toLocaleDateString('pt-BR')}</strong>
                 <div className="muted">
                   {m.bodyFatPercent}% gordura · {m.weightKg} kg
+                </div>
+                <div className="muted">
+                  {[
+                    m.waistCm && `cintura ${m.waistCm}`,
+                    m.chestCm && `peito ${m.chestCm}`,
+                    m.armCm && `braço ${m.armCm}`,
+                    m.thighCm && `perna ${m.thighCm}`,
+                    m.hipCm && `quadril ${m.hipCm}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </div>
               </div>
               <button
@@ -162,8 +178,16 @@ export default function MeasuresPage() {
   );
 }
 
-function DietCard({ goals }: { goals: ReturnType<typeof calcDietGoals> }) {
-  if (!goals) {
+function DietCard({
+  goals,
+  profile,
+  currentWeight,
+}: {
+  goals: ReturnType<typeof calcDietGoals>;
+  profile: Profile;
+  currentWeight: number | undefined;
+}) {
+  if (!goals || !currentWeight) {
     return (
       <div className="card">
         <h2>Metas de dieta</h2>
@@ -174,6 +198,12 @@ function DietCard({ goals }: { goals: ReturnType<typeof calcDietGoals> }) {
       </div>
     );
   }
+
+  // Projeção: metas recalculadas conforme o peso cai (passos de 4 kg).
+  const projectionWeights: number[] = [];
+  const start = Math.round(currentWeight);
+  for (let w = start; w >= 80; w -= 4) projectionWeights.push(w);
+
   return (
     <div className="card">
       <h2>Metas de dieta</h2>
@@ -211,6 +241,41 @@ function DietCard({ goals }: { goals: ReturnType<typeof calcDietGoals> }) {
           acompanhamento profissional.
         </p>
       )}
+
+      <h3>Metas conforme o peso cai</h3>
+      <div className="table-scroll">
+        <table className="goals-table">
+          <thead>
+            <tr>
+              <th>Peso</th>
+              <th>kcal</th>
+              <th>Prot</th>
+              <th>Carb</th>
+              <th>Gord</th>
+            </tr>
+          </thead>
+          <tbody>
+            {projectionWeights.map((w) => {
+              const g = calcDietGoals(profile, w);
+              if (!g) return null;
+              const isCurrent = w === start;
+              return (
+                <tr key={w} className={isCurrent ? 'current' : ''}>
+                  <td>{w} kg</td>
+                  <td>{g.targetCalories}</td>
+                  <td>{g.proteinG} g</td>
+                  <td>{g.carbsG} g</td>
+                  <td>{g.fatG} g</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted">
+        Recalcule ajustando o "Peso atual" no perfil ou registrando novas
+        medições. A linha destacada é o seu peso atual.
+      </p>
     </div>
   );
 }
@@ -227,6 +292,9 @@ function MeasurementForm({
   const [neckCm, setNeckCm] = useState('');
   const [waistCm, setWaistCm] = useState('');
   const [hipCm, setHipCm] = useState('');
+  const [chestCm, setChestCm] = useState('');
+  const [armCm, setArmCm] = useState('');
+  const [thighCm, setThighCm] = useState('');
 
   const preview = calcBodyFat({
     sex: profile.sex,
@@ -254,11 +322,17 @@ function MeasurementForm({
       waistCm: +waistCm,
       hipCm: hipCm === '' ? undefined : +hipCm,
       bodyFatPercent: bf,
+      chestCm: chestCm === '' ? undefined : +chestCm,
+      armCm: armCm === '' ? undefined : +armCm,
+      thighCm: thighCm === '' ? undefined : +thighCm,
     });
     setWeightKg('');
     setNeckCm('');
     setWaistCm('');
     setHipCm('');
+    setChestCm('');
+    setArmCm('');
+    setThighCm('');
   }
 
   return (
@@ -306,6 +380,48 @@ function MeasurementForm({
       {profile.sex === 'female' && (
         <div className="field">
           <label>Quadril (cm)</label>
+          <input
+            type="number"
+            step={0.1}
+            value={hipCm}
+            onChange={(e) => setHipCm(e.target.value)}
+          />
+        </div>
+      )}
+
+      <h3>Medidas extras (opcional)</h3>
+      <div className="row">
+        <div className="field">
+          <label>Peito (cm)</label>
+          <input
+            type="number"
+            step={0.1}
+            value={chestCm}
+            onChange={(e) => setChestCm(e.target.value)}
+          />
+        </div>
+        <div className="field">
+          <label>Braço (cm)</label>
+          <input
+            type="number"
+            step={0.1}
+            value={armCm}
+            onChange={(e) => setArmCm(e.target.value)}
+          />
+        </div>
+        <div className="field">
+          <label>Perna (cm)</label>
+          <input
+            type="number"
+            step={0.1}
+            value={thighCm}
+            onChange={(e) => setThighCm(e.target.value)}
+          />
+        </div>
+      </div>
+      {profile.sex === 'male' && (
+        <div className="field">
+          <label>Quadril (cm, opcional)</label>
           <input
             type="number"
             step={0.1}
