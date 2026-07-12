@@ -1,0 +1,189 @@
+# Guidelines e Guardrails — App de Treino e Medidas
+
+Documento de decisões de design. Toda mudança futura deve respeitar estas regras, ou atualizar este arquivo primeiro.
+
+## Visão geral
+
+Aplicação frontend estática (SPA) hospedada no GitHub Pages, com login por conta Google e duas páginas:
+
+1. **Treino** — criar treinos pré-definidos (templates) com exercícios de musculação e de cardio (corrida etc.), executar sessões (timer de descanso na musculação; duração/distância no cardio) e salvar o histórico de sessões.
+2. **Medidas** — registrar medidas corporais, ver em gráficos a evolução do percentual de gordura corporal (fórmula da Marinha dos EUA) e consultar as metas de dieta (calorias e macronutrientes) calculadas a partir do perfil.
+
+Os dados são salvos por usuário no Firestore (nuvem), com cache offline para uso na academia sem sinal.
+
+## Decisões técnicas (guardrails)
+
+| Decisão | Escolha | Motivo |
+| --- | --- | --- |
+| Stack | React 18 + Vite + TypeScript | Escolha do usuário; deploy via GitHub Actions |
+| Roteamento | `HashRouter` (react-router-dom) | Evita 404 no refresh do GitHub Pages sem precisar de hack de `404.html` |
+| Autenticação | Firebase Auth com Google via `signInWithPopup` | Redirect quebra no github.io por bloqueio de cookies de terceiros |
+| Persistência | Firestore por usuário (`users/{uid}` + subcoleções) com cache offline | Sincroniza entre dispositivos; funciona offline na academia |
+| Backup | Exportar/importar JSON | Continua disponível como backup manual e migração |
+| Gráficos | Recharts | Biblioteca declarativa padrão para React, ideal para poucos pontos de dados |
+| Estilo | CSS puro com variáveis (tema escuro, mobile-first) | App usado na academia pelo celular; sem dependência de framework CSS |
+| Deploy | GitHub Actions (`actions/deploy-pages@v4`) publicando `dist/` | Fluxo oficial recomendado pela Vite |
+| `base` no `vite.config.ts` | `'/<nome-do-repo>/'` | Obrigatório para assets funcionarem em `usuario.github.io/<repo>/` |
+| Idioma da UI | Português (pt-BR) | Usuário brasileiro |
+
+### Regras que NÃO devem ser violadas
+
+- **Nunca** rodar servidor próprio: backend apenas via serviço gerenciado (Firebase). Toda a lógica roda no navegador.
+- **Nunca** ler/gravar dados de outro usuário: caminho sempre sob `users/{uid}` e protegido por security rules (`request.auth.uid == userId`).
+- A config do Firebase (`apiKey` etc.) é pública por design; a segurança vem das security rules, não de esconder a chave.
+- Dados versionados: `schemaVersion` no doc do usuário para permitir migração futura.
+- Nenhuma sessão de treino concluída pode ser sobrescrita ou apagada silenciosamente.
+- O template de treino é imutável durante a sessão: modificações na sessão atual (mais peso/reps, mais distância) afetam apenas a sessão, com opção explícita de "atualizar template" ao final.
+
+## Armazenamento no Firestore
+
+```
+users/{uid}                       // doc: { schemaVersion, profile }
+users/{uid}/templates/{id}        // um doc por WorkoutTemplate
+users/{uid}/sessions/{id}         // um doc por WorkoutSession
+users/{uid}/measurements/{id}     // um doc por Measurement
+```
+
+Subcoleções (em vez de um único doc) porque as sessões acumulam ao longo do tempo e ultrapassariam o limite de 1 MB por documento. O cliente usa `initializeFirestore` com `persistentLocalCache` (offline) e `ignoreUndefinedProperties: true`.
+
+## Modelo de dados
+
+```ts
+type ExerciseType = 'strength' | 'cardio';
+
+// Exercício dentro de um template
+interface ExerciseTemplate {
+  id: string;
+  name: string;          // ex: "Supino reto" ou "Corrida na esteira"
+  type: ExerciseType;
+  // musculação
+  sets: number;
+  reps: number;
+  restSeconds: number;
+  weight?: number;       // kg (sugestão / último peso)
+  // cardio
+  durationMin?: number;  // duração planejada
+  distanceKm?: number;   // distância planejada (opcional)
+}
+
+interface WorkoutTemplate {
+  id: string;
+  name: string;
+  exercises: ExerciseTemplate[];
+  createdAt: string;     // ISO 8601
+  updatedAt: string;
+}
+
+// Sessão executada (histórico)
+interface SessionExercise {
+  exerciseId: string;
+  name: string;
+  type: ExerciseType;
+  restSeconds: number;
+  sets: {                // musculação (vazio no cardio)
+    plannedReps: number;
+    actualReps: number | null;
+    weight: number | null;
+    completedAt: string | null;
+  }[];
+  // cardio (realizado)
+  durationMin?: number | null;
+  distanceKm?: number | null;
+  completedAt?: string | null;
+}
+
+interface WorkoutSession {
+  id: string;
+  templateId: string;
+  templateName: string;  // snapshot do nome na época
+  startedAt: string;
+  finishedAt: string | null;
+  exercises: SessionExercise[];
+  notes?: string;
+}
+
+interface Measurement {
+  id: string;
+  date: string;          // ISO 8601
+  weightKg: number;
+  heightCm: number;
+  neckCm: number;
+  waistCm: number;
+  hipCm?: number;        // obrigatório apenas para sexo feminino
+  bodyFatPercent: number;
+}
+
+type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active';
+
+// Perfil (gordura corporal + metas de dieta)
+interface Profile {
+  sex: 'male' | 'female';
+  heightCm: number;
+  birthDate?: string;       // ISO date, para idade
+  weightKg?: number;        // peso atual de referência (fallback do cálculo de dieta)
+  activityLevel?: ActivityLevel;
+  deficitPercent?: number;  // déficit calórico alvo (default 25)
+}
+
+interface AppData {
+  schemaVersion: 2;
+  profile: Profile | null;
+  templates: WorkoutTemplate[];
+  sessions: WorkoutSession[];
+  measurements: Measurement[];
+}
+```
+
+Migração v1 -> v2: exercícios sem `type` viram `type: 'strength'`.
+
+## Fórmula da gordura corporal (US Navy)
+
+Com medidas em centímetros e log na base 10:
+
+- Homem: `%BF = 495 / (1.0324 - 0.19077*log10(cintura - pescoço) + 0.15456*log10(altura)) - 450`
+- Mulher: `%BF = 495 / (1.29579 - 0.35004*log10(cintura + quadril - pescoço) + 0.22100*log10(altura)) - 450`
+
+## Metas de dieta
+
+Base científica (pesquisa 2026): perda segura de 0,5–1% do peso/semana; proteína 1,6–2,2 g/kg em déficit para preservar músculo; déficit de 500–750 kcal/dia; piso de 1500 kcal (homem) / 1200 kcal (mulher) sem acompanhamento médico.
+
+- **BMR** (Mifflin-St Jeor): homem `10*kg + 6.25*cm - 5*idade + 5`; mulher `... - 161`.
+- **TDEE** = BMR × fator de atividade: sedentário 1.2, leve 1.375, moderado 1.55, ativo 1.725.
+- **Calorias alvo** = TDEE × (1 − déficit%), respeitando o piso de segurança.
+- **Proteína** = 1,8 g/kg; **Gordura** = 0,7 g/kg; **Carboidrato** = restante das calorias.
+- **Perda estimada/semana** = (déficit diário × 7) ÷ 7700 kcal por kg de gordura.
+
+## Fluxos principais
+
+### Login
+
+1. Ao abrir, se não autenticado, mostra a tela de login com "Entrar com Google" (`signInWithPopup`).
+2. Autenticado, o app carrega os dados do usuário do Firestore (com cache offline) e libera as páginas.
+3. Botão "Sair" no cabeçalho. Se houver dados antigos no `localStorage`, o app oferece importá-los para a conta.
+
+### Página Treino
+
+1. **Aba "Meus treinos"**: lista de templates; criar/editar/excluir template (nome do treino + lista de exercícios com nome, séries, reps e descanso).
+2. **Aba "Sessão"**: escolher um template e iniciar sessão. Para cada série: campo de peso e reps (pré-preenchidos com o planejado/último usado), botão de concluir série que dispara o **timer de descanso** com aviso sonoro e visual ao terminar. O usuário pode editar peso/reps livremente durante a sessão (progressão de carga).
+3. **Finalizar treino**: sessão é salva no histórico (`sessions`); se houve mudanças, perguntar se quer atualizar o template com os novos valores.
+4. **Aba "Histórico"**: lista de sessões passadas com detalhes; botão de exportar tudo em JSON.
+
+### Página Medidas
+
+1. Perfil (pedido uma vez): sexo, altura, data de nascimento, peso atual, nível de atividade e déficit alvo.
+2. Formulário: data, peso, pescoço, cintura (e quadril se mulher). Cálculo automático do %BF ao salvar.
+3. Cartão "Metas de dieta": calorias e macros calculados do perfil (usa o peso da última medição quando existir).
+4. Gráficos (Recharts): linha do %BF e do peso ao longo do tempo, com indicação de tendência (subiu/desceu vs. registro anterior).
+5. Lista dos registros com opção de excluir.
+
+### Export / Import
+
+- Botão "Exportar dados": baixa `dieta-treino-backup-YYYY-MM-DD.json` com o `AppData` completo.
+- Botão "Importar dados": lê um JSON de backup e substitui/mescla os dados (com confirmação).
+
+## UX / Design
+
+- Mobile-first: o app será usado no celular durante o treino.
+- Tema escuro por padrão, botões grandes para tocar com a mão suada.
+- Timer de descanso em destaque (tela cheia ou barra fixa), com contagem regressiva, som e vibração (quando suportado).
+- Navegação inferior fixa com as duas páginas: "Treino" e "Medidas".
