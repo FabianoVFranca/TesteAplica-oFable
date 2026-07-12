@@ -201,6 +201,12 @@ interface FoodDayLog {
 }
 ```
 
+### Importação de plano por IA
+
+- Botão "Criar cards a partir de um texto (IA)" em Meus treinos: o usuário cola um plano em texto livre e o **Gemini (via Firebase AI Logic, `firebase/ai`)** devolve JSON estruturado (schema forçado por `responseSchema`).
+- Regras do prompt: cardio sempre em cards separados; faixas de reps viram o menor valor; defaults 3x10/90 s; exercícios casados com o catálogo por nome para herdar os grupos musculares.
+- Backend usado: `GoogleAIBackend` (Gemini Developer API, camada gratuita) — precisa ser ativado uma vez no console (Build → AI Logic). Nenhuma chave no código.
+
 ### Catálogo de exercícios e estatísticas
 
 - **Catálogo** (`src/exerciseCatalog.ts`): ~130 exercícios em pt-BR, curados a partir das bases abertas wger e free-exercise-db, cada um com grupo/subgrupo principal e músculos auxiliares. É estático e embutido no bundle (funciona offline, sem API).

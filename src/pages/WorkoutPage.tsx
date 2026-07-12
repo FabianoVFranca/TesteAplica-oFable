@@ -6,7 +6,7 @@ import { exportData } from '../storage';
 import TemplateEditor from '../components/TemplateEditor';
 import SessionRunner from '../components/SessionRunner';
 import StatsView from '../components/StatsView';
-import { buildStarterWorkouts } from '../starterWorkouts';
+import AiPlanImport from '../components/AiPlanImport';
 
 type Tab = 'templates' | 'session' | 'history' | 'stats';
 
@@ -64,15 +64,6 @@ export default function WorkoutPage() {
     setCreating(false);
   }
 
-  function loadStarterPlan() {
-    if (
-      window.confirm(
-        'Carregar o plano do TREINO.md? Serão criados 8 cards (5 de musculação + 1 de abs + 2 de cardio) na sua conta.',
-      )
-    ) {
-      buildStarterWorkouts().forEach(saveTemplate);
-    }
-  }
 
   function handleFinish(session: WorkoutSession, updateTemplate: boolean) {
     addSession(session);
@@ -196,13 +187,9 @@ export default function WorkoutPage() {
           >
             + Novo treino
           </button>
-          <button
-            className="btn-ghost btn-block"
-            style={{ marginTop: 8 }}
-            onClick={loadStarterPlan}
-          >
-            Carregar plano do TREINO.md
-          </button>
+          <AiPlanImport
+            onCreate={(templates) => templates.forEach(saveTemplate)}
+          />
           <div className="divider" />
           {data.templates.length === 0 ? (
             <div className="empty">Nenhum treino cadastrado ainda.</div>

@@ -102,6 +102,6 @@ Feito para o seu perfil: homem, 28 anos, ~104 kg, 1,82 m, ~1 ano de academia, se
 
 ## Usando o app
 
-O botão **"Carregar plano do TREINO.md"** na aba "Meus treinos" cria estes cards automaticamente — musculação e cardio em cards separados, e um card só de **Abs & Core** para os dias de lower (ou avulso). Durante a sessão, ajuste peso/reps e aceite atualizar o template ao finalizar para guardar a progressão.
+Na aba "Meus treinos", use **"Criar cards a partir de um texto (IA)"**: copie as tabelas deste guia (ou qualquer plano em texto) e cole na caixa — a IA identifica os dias, exercícios, séries, reps e descanso, e separa o cardio em cards próprios. Durante a sessão, ajuste peso/reps e aceite atualizar o template ao finalizar para guardar a progressão.
 
 > Este guia é uma orientação geral. Ajuste conforme dor, lesões ou orientação de um profissional. Para a lipomastia, considere uma avaliação médica para diferenciar gordura de tecido glandular.
