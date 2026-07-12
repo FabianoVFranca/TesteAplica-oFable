@@ -1,11 +1,27 @@
 import { useState } from 'react';
-import type { ExerciseTemplate, ExerciseType, WorkoutTemplate } from '../types';
+import type {
+  ExerciseTemplate,
+  ExerciseType,
+  MuscleGroup,
+  WorkoutTemplate,
+} from '../types';
 import { uid } from '../storage';
+import { MUSCLE_GROUP_LABELS, musclesOf } from '../exerciseCatalog';
+import ExercisePicker from './ExercisePicker';
 
 interface Props {
   initial?: WorkoutTemplate;
   onSave: (template: WorkoutTemplate) => void;
   onCancel: () => void;
+}
+
+function muscleTags(ex: ExerciseTemplate): string | null {
+  if (!ex.muscles) return null;
+  const primary = `${MUSCLE_GROUP_LABELS[ex.muscles.primary.group]} (${ex.muscles.primary.subgroup})`;
+  const secondary = ex.muscles.secondary
+    .map((m) => MUSCLE_GROUP_LABELS[m.group])
+    .join(', ');
+  return secondary ? `${primary} · auxiliares: ${secondary}` : primary;
 }
 
 function newExercise(): ExerciseTemplate {
@@ -24,6 +40,7 @@ export default function TemplateEditor({ initial, onSave, onCancel }: Props) {
   const [exercises, setExercises] = useState<ExerciseTemplate[]>(
     initial?.exercises.length ? initial.exercises : [newExercise()],
   );
+  const [pickingFor, setPickingFor] = useState<string | null>(null);
 
   function updateExercise(id: string, patch: Partial<ExerciseTemplate>) {
     setExercises((list) =>
@@ -84,18 +101,59 @@ export default function TemplateEditor({ initial, onSave, onCancel }: Props) {
               }
             />
           </div>
+          <button
+            className="btn-ghost btn-sm btn-block"
+            style={{ marginBottom: 10 }}
+            onClick={() => setPickingFor(ex.id)}
+          >
+            🔍 Escolher do catálogo (por grupo muscular)
+          </button>
+          {muscleTags(ex) && (
+            <p className="muted" style={{ marginTop: 0 }}>
+              💪 {muscleTags(ex)}
+            </p>
+          )}
 
-          <div className="field">
-            <label>Tipo</label>
-            <select
-              value={ex.type}
-              onChange={(e) =>
-                updateExercise(ex.id, { type: e.target.value as ExerciseType })
-              }
-            >
-              <option value="strength">Musculação</option>
-              <option value="cardio">Cardio (corrida, bike…)</option>
-            </select>
+          <div className="row">
+            <div className="field">
+              <label>Tipo</label>
+              <select
+                value={ex.type}
+                onChange={(e) =>
+                  updateExercise(ex.id, { type: e.target.value as ExerciseType })
+                }
+              >
+                <option value="strength">Musculação</option>
+                <option value="cardio">Cardio (corrida, bike…)</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Grupo principal</label>
+              <select
+                value={ex.muscles?.primary.group ?? ''}
+                onChange={(e) => {
+                  const group = e.target.value as MuscleGroup | '';
+                  updateExercise(ex.id, {
+                    muscles: group
+                      ? {
+                          primary: {
+                            group,
+                            subgroup: MUSCLE_GROUP_LABELS[group].toLowerCase(),
+                          },
+                          secondary: ex.muscles?.secondary ?? [],
+                        }
+                      : undefined,
+                  });
+                }}
+              >
+                <option value="">—</option>
+                {(Object.keys(MUSCLE_GROUP_LABELS) as MuscleGroup[]).map((g) => (
+                  <option key={g} value={g}>
+                    {MUSCLE_GROUP_LABELS[g]}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {ex.type === 'strength' ? (
@@ -218,6 +276,23 @@ export default function TemplateEditor({ initial, onSave, onCancel }: Props) {
           Salvar treino
         </button>
       </div>
+
+      {pickingFor !== null && (
+        <ExercisePicker
+          onClose={() => setPickingFor(null)}
+          onSelect={(catalogEx) => {
+            updateExercise(pickingFor, {
+              name: catalogEx.name,
+              type: catalogEx.type,
+              muscles: musclesOf(catalogEx),
+              ...(catalogEx.type === 'cardio'
+                ? { durationMin: 20 }
+                : {}),
+            });
+            setPickingFor(null);
+          }}
+        />
+      )}
     </div>
   );
 }

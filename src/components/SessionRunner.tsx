@@ -1,14 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   SessionExercise,
   WorkoutSession,
   WorkoutTemplate,
 } from '../types';
 import { uid } from '../storage';
+import { unlockAudio } from '../audio';
 import RestTimer from './RestTimer';
 
 interface Props {
   template: WorkoutTemplate;
+  initialSession?: WorkoutSession;
+  draftKey?: string;
   onFinish: (session: WorkoutSession, updateTemplate: boolean) => void;
   onCancel: () => void;
 }
@@ -26,6 +29,7 @@ function buildSession(template: WorkoutTemplate): WorkoutSession {
           exerciseId: ex.id,
           name: ex.name,
           type: 'cardio',
+          muscles: ex.muscles,
           restSeconds: 0,
           sets: [],
           durationMin: ex.durationMin ?? null,
@@ -37,6 +41,7 @@ function buildSession(template: WorkoutTemplate): WorkoutSession {
         exerciseId: ex.id,
         name: ex.name,
         type: 'strength',
+        muscles: ex.muscles,
         restSeconds: ex.restSeconds,
         sets: Array.from({ length: ex.sets }, () => ({
           plannedReps: ex.reps,
@@ -59,11 +64,59 @@ function pace(distanceKm: number | null | undefined, durationMin: number | null 
   return `${mm}:${ss}/km`;
 }
 
-export default function SessionRunner({ template, onFinish, onCancel }: Props) {
-  const [session, setSession] = useState<WorkoutSession>(() =>
-    buildSession(template),
+export default function SessionRunner({
+  template,
+  initialSession,
+  draftKey,
+  onFinish,
+  onCancel,
+}: Props) {
+  const [session, setSession] = useState<WorkoutSession>(
+    () => initialSession ?? buildSession(template),
   );
   const [timer, setTimer] = useState<number | null>(null);
+
+  // Rascunho: se a página recarregar no meio do treino, nada se perde.
+  useEffect(() => {
+    if (!draftKey) return;
+    try {
+      localStorage.setItem(draftKey, JSON.stringify(session));
+    } catch {
+      /* sem espaço: rascunho é melhor-esforço */
+    }
+  }, [session, draftKey]);
+
+  function clearDraft() {
+    if (draftKey) localStorage.removeItem(draftKey);
+  }
+
+  // Mantém a tela acesa durante a sessão (quando suportado).
+  useEffect(() => {
+    let lock: { release: () => Promise<void> } | null = null;
+    let released = false;
+    async function acquire() {
+      try {
+        const nav = navigator as Navigator & {
+          wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> };
+        };
+        if (nav.wakeLock && document.visibilityState === 'visible') {
+          lock = await nav.wakeLock.request('screen');
+        }
+      } catch {
+        /* não suportado */
+      }
+    }
+    function onVisibility() {
+      if (document.visibilityState === 'visible' && !released) acquire();
+    }
+    acquire();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      released = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      lock?.release().catch(() => {});
+    };
+  }, []);
 
   function updateSet(exIdx: number, setIdx: number, patch: Partial<WorkoutSession['exercises'][number]['sets'][number]>) {
     setSession((s) => {
@@ -88,6 +141,7 @@ export default function SessionRunner({ template, onFinish, onCancel }: Props) {
   }
 
   function completeSet(exIdx: number, setIdx: number) {
+    unlockAudio(); // gesto do usuário: garante o som do timer no celular
     updateSet(exIdx, setIdx, { completedAt: new Date().toISOString() });
     const rest = session.exercises[exIdx].restSeconds;
     if (rest > 0) setTimer(rest);
@@ -145,7 +199,17 @@ export default function SessionRunner({ template, onFinish, onCancel }: Props) {
         'Você alterou os valores planejados. Deseja atualizar o treino salvo com os novos valores?',
       );
     }
+    clearDraft();
     onFinish(finished, updateTemplate);
+  }
+
+  function cancel() {
+    if (
+      window.confirm('Cancelar o treino em andamento? O progresso será perdido.')
+    ) {
+      clearDraft();
+      onCancel();
+    }
   }
 
   return (
@@ -162,7 +226,7 @@ export default function SessionRunner({ template, onFinish, onCancel }: Props) {
               {doneUnits}/{totalUnits} concluído
             </span>
           </div>
-          <button className="btn-ghost btn-sm" onClick={onCancel}>
+          <button className="btn-ghost btn-sm" onClick={cancel}>
             Cancelar
           </button>
         </div>

@@ -1,9 +1,34 @@
 export type ExerciseType = 'strength' | 'cardio';
 
+export type MuscleGroup =
+  | 'peito'
+  | 'costas'
+  | 'ombros'
+  | 'biceps'
+  | 'triceps'
+  | 'antebraco'
+  | 'quadriceps'
+  | 'posterior'
+  | 'gluteos'
+  | 'panturrilha'
+  | 'core'
+  | 'cardio';
+
+export interface MuscleRef {
+  group: MuscleGroup;
+  subgroup: string;
+}
+
+export interface ExerciseMuscles {
+  primary: MuscleRef;
+  secondary: MuscleRef[];
+}
+
 export interface ExerciseTemplate {
   id: string;
   name: string;
   type: ExerciseType;
+  muscles?: ExerciseMuscles;
   // musculação
   sets: number;
   reps: number;
@@ -33,6 +58,7 @@ export interface SessionExercise {
   exerciseId: string;
   name: string;
   type: ExerciseType;
+  muscles?: ExerciseMuscles;
   restSeconds: number;
   sets: SessionSet[];
   // cardio (realizado)

@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { useStore } from '../store';
+import { useAuth } from '../auth';
 import type { WorkoutSession, WorkoutTemplate } from '../types';
 import { exportData } from '../storage';
 import TemplateEditor from '../components/TemplateEditor';
 import SessionRunner from '../components/SessionRunner';
+import StatsView from '../components/StatsView';
 import { buildStarterWorkouts } from '../starterWorkouts';
 
-type Tab = 'templates' | 'session' | 'history';
+type Tab = 'templates' | 'session' | 'history' | 'stats';
 
 export default function WorkoutPage() {
   const {
@@ -16,6 +18,7 @@ export default function WorkoutPage() {
     addSession,
     deleteSession,
   } = useStore();
+  const { user } = useAuth();
   const [tab, setTab] = useState<Tab>('templates');
 
   const [editing, setEditing] = useState<WorkoutTemplate | null>(null);
@@ -24,6 +27,36 @@ export default function WorkoutPage() {
     null,
   );
   const [expanded, setExpanded] = useState<string | null>(null);
+
+  // Rascunho de sessão em andamento (sobrevive a recarregamentos da página)
+  const draftKey = `treino-draft-${user?.uid ?? 'local'}`;
+  const [resumeSession, setResumeSession] = useState<WorkoutSession | null>(null);
+  const [draft, setDraft] = useState<WorkoutSession | null>(() => {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      return raw ? (JSON.parse(raw) as WorkoutSession) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  function resumeDraft() {
+    if (!draft) return;
+    const tpl = data.templates.find((t) => t.id === draft.templateId);
+    if (!tpl) {
+      window.alert('O treino original deste rascunho foi excluído.');
+      discardDraft();
+      return;
+    }
+    setResumeSession(draft);
+    setActiveTemplate(tpl);
+    setDraft(null);
+  }
+
+  function discardDraft() {
+    localStorage.removeItem(draftKey);
+    setDraft(null);
+  }
 
   function handleSaveTemplate(template: WorkoutTemplate) {
     saveTemplate(template);
@@ -71,6 +104,7 @@ export default function WorkoutPage() {
       saveTemplate(updated);
     }
     setActiveTemplate(null);
+    setResumeSession(null);
     setTab('history');
   }
 
@@ -98,6 +132,32 @@ export default function WorkoutPage() {
           >
             Histórico
           </button>
+          <button
+            className={tab === 'stats' ? 'active' : ''}
+            onClick={() => setTab('stats')}
+          >
+            Stats
+          </button>
+        </div>
+      )}
+
+      {/* Banner: retomar treino interrompido */}
+      {draft && !activeTemplate && !creating && !editing && (
+        <div className="card">
+          <h3>Treino em andamento</h3>
+          <p className="muted">
+            Você tem uma sessão de "{draft.templateName}" iniciada em{' '}
+            {new Date(draft.startedAt).toLocaleString('pt-BR')} que não foi
+            finalizada.
+          </p>
+          <div className="row">
+            <button className="btn-ghost" onClick={discardDraft}>
+              Descartar
+            </button>
+            <button className="btn-success" onClick={resumeDraft}>
+              Retomar treino
+            </button>
+          </div>
         </div>
       )}
 
@@ -105,8 +165,13 @@ export default function WorkoutPage() {
       {activeTemplate && (
         <SessionRunner
           template={activeTemplate}
+          initialSession={resumeSession ?? undefined}
+          draftKey={draftKey}
           onFinish={handleFinish}
-          onCancel={() => setActiveTemplate(null)}
+          onCancel={() => {
+            setActiveTemplate(null);
+            setResumeSession(null);
+          }}
         />
       )}
 
@@ -207,6 +272,11 @@ export default function WorkoutPage() {
             ))
           )}
         </div>
+      )}
+
+      {/* Aba: Stats */}
+      {tab === 'stats' && !activeTemplate && !creating && !editing && (
+        <StatsView sessions={data.sessions} />
       )}
 
       {/* Aba: Histórico */}

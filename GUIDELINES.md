@@ -52,10 +52,23 @@ Subcoleções (em vez de um único doc) porque as sessões acumulam ao longo do 
 type ExerciseType = 'strength' | 'cardio';
 
 // Exercício dentro de um template
+// Classificação muscular (do catálogo estático em src/exerciseCatalog.ts)
+type MuscleGroup = 'peito' | 'costas' | 'ombros' | 'biceps' | 'triceps'
+  | 'antebraco' | 'quadriceps' | 'posterior' | 'gluteos' | 'panturrilha'
+  | 'core' | 'cardio';
+
+interface MuscleRef { group: MuscleGroup; subgroup: string }
+
+interface ExerciseMuscles {
+  primary: MuscleRef;      // grupo mais usado no movimento
+  secondary: MuscleRef[];  // auxiliares (ex: supino ativa tríceps e ombro)
+}
+
 interface ExerciseTemplate {
   id: string;
   name: string;          // ex: "Supino reto" ou "Corrida na esteira"
   type: ExerciseType;
+  muscles?: ExerciseMuscles; // snapshot do catálogo (ou escolha manual)
   // musculação
   sets: number;
   reps: number;
@@ -79,6 +92,7 @@ interface SessionExercise {
   exerciseId: string;
   name: string;
   type: ExerciseType;
+  muscles?: ExerciseMuscles; // copiado do template ao iniciar a sessão
   restSeconds: number;
   sets: {                // musculação (vazio no cardio)
     plannedReps: number;
@@ -160,6 +174,19 @@ Base científica (pesquisa 2026): perda segura de 0,5–1% do peso/semana; prote
 1. Ao abrir, se não autenticado, mostra a tela de login com "Entrar com Google" (`signInWithPopup`).
 2. Autenticado, o app carrega os dados do usuário do Firestore (com cache offline) e libera as páginas.
 3. Botão "Sair" no cabeçalho. Se houver dados antigos no `localStorage`, o app oferece importá-los para a conta.
+
+### Catálogo de exercícios e estatísticas
+
+- **Catálogo** (`src/exerciseCatalog.ts`): ~130 exercícios em pt-BR, curados a partir das bases abertas wger e free-exercise-db, cada um com grupo/subgrupo principal e músculos auxiliares. É estático e embutido no bundle (funciona offline, sem API).
+- **Seleção**: no editor de treino, o usuário busca por nome e filtra por grupo muscular; ao escolher, o exercício ganha o snapshot `muscles`. Exercícios customizados podem receber grupo manualmente. Exercícios antigos são casados por nome (normalizando acentos) na exibição das estatísticas.
+- **Aba Stats** (`src/components/StatsView.tsx`): calculada só das sessões finalizadas, com período de 4 semanas / 3 meses / tudo. Mostra dias treinados por grupo muscular (principal vs. auxiliar), dias/minutos de cardio, e recordes por exercício (maior carga e mais reps, com data). Apenas séries concluídas contam.
+
+### Robustez no celular (decisões de auditoria)
+
+- **Rascunho de sessão**: a sessão ativa é salva no `localStorage` (chave `treino-draft-{uid}`) a cada mudança; ao voltar, o app oferece "Retomar treino". Limpo ao finalizar ou cancelar.
+- **Batches do Firestore**: `replaceAll` (import de backup) divide as operações em lotes de 450 (limite do `writeBatch` é 500).
+- **Áudio**: AudioContext compartilhado (`src/audio.ts`) criado/resumido no gesto de concluir série; sem isso, navegadores mobile bloqueiam o som do timer.
+- **Wake lock**: durante a sessão, o app pede para manter a tela acesa (quando suportado).
 
 ### Página Treino
 

@@ -15,6 +15,7 @@ import {
   onSnapshot,
   setDoc,
   writeBatch,
+  type WriteBatch,
 } from 'firebase/firestore';
 import type {
   AppData,
@@ -116,26 +117,44 @@ export function StoreProvider({
 
   const replaceAll = useCallback(
     async (next: AppData) => {
-      const batch = writeBatch(db);
-      batch.set(userDoc, { schemaVersion: 2, profile: next.profile ?? null });
+      // O writeBatch do Firestore aceita no máximo 500 operações;
+      // dividimos em lotes de 450 para suportar backups grandes.
+      const ops: Array<(b: WriteBatch) => void> = [];
+      ops.push((b) =>
+        b.set(userDoc, { schemaVersion: 2, profile: next.profile ?? null }),
+      );
       // Remove docs atuais que não estão no novo conjunto.
       const nextTemplateIds = new Set(next.templates.map((t) => t.id));
       const nextSessionIds = new Set(next.sessions.map((s) => s.id));
       const nextMeasurementIds = new Set(next.measurements.map((m) => m.id));
       templates.forEach((t) => {
-        if (!nextTemplateIds.has(t.id)) batch.delete(doc(templatesCol, t.id));
+        if (!nextTemplateIds.has(t.id))
+          ops.push((b) => b.delete(doc(templatesCol, t.id)));
       });
       sessions.forEach((s) => {
-        if (!nextSessionIds.has(s.id)) batch.delete(doc(sessionsCol, s.id));
+        if (!nextSessionIds.has(s.id))
+          ops.push((b) => b.delete(doc(sessionsCol, s.id)));
       });
       measurements.forEach((m) => {
         if (!nextMeasurementIds.has(m.id))
-          batch.delete(doc(measurementsCol, m.id));
+          ops.push((b) => b.delete(doc(measurementsCol, m.id)));
       });
-      next.templates.forEach((t) => batch.set(doc(templatesCol, t.id), t));
-      next.sessions.forEach((s) => batch.set(doc(sessionsCol, s.id), s));
-      next.measurements.forEach((m) => batch.set(doc(measurementsCol, m.id), m));
-      await batch.commit();
+      next.templates.forEach((t) =>
+        ops.push((b) => b.set(doc(templatesCol, t.id), t)),
+      );
+      next.sessions.forEach((s) =>
+        ops.push((b) => b.set(doc(sessionsCol, s.id), s)),
+      );
+      next.measurements.forEach((m) =>
+        ops.push((b) => b.set(doc(measurementsCol, m.id), m)),
+      );
+
+      const CHUNK = 450;
+      for (let i = 0; i < ops.length; i += CHUNK) {
+        const batch = writeBatch(db);
+        ops.slice(i, i + CHUNK).forEach((op) => op(batch));
+        await batch.commit();
+      }
     },
     [userDoc, templatesCol, sessionsCol, measurementsCol, templates, sessions, measurements],
   );
