@@ -161,7 +161,9 @@ Com medidas em centímetros e log na base 10:
 
 Base científica (pesquisa 2026): perda segura de 0,5–1% do peso/semana; proteína 1,6–2,2 g/kg em déficit para preservar músculo; déficit de 500–750 kcal/dia; piso de 1500 kcal (homem) / 1200 kcal (mulher) sem acompanhamento médico.
 
-- **BMR** (Mifflin-St Jeor): homem `10*kg + 6.25*cm - 5*idade + 5`; mulher `... - 161`.
+- **BMR com %BF conhecido** (preferido, da última medição): Katch-McArdle `370 + 21.6 × massa magra (kg)` — duas pessoas de 100 kg com 10% e 30% de gordura têm gastos diferentes, pois a massa magra é o que mais consome energia.
+- **BMR sem %BF** (fallback, Mifflin-St Jeor): homem `10*kg + 6.25*cm - 5*idade + 5`; mulher `... - 161`.
+- **Projeção por peso**: assume massa magra preservada (treino + proteína alta), então o %BF projetado cai junto com o peso.
 - **TDEE** = BMR × fator de atividade: sedentário 1.2, leve 1.375, moderado 1.55, ativo 1.725.
 - **Calorias alvo** = TDEE × (1 − déficit%), respeitando o piso de segurança.
 - **Proteína** = 1,8 g/kg; **Gordura** = 0,7 g/kg; **Carboidrato** = restante das calorias.
@@ -198,7 +200,7 @@ Base científica (pesquisa 2026): perda segura de 0,5–1% do peso/semana; prote
 ### Página Medidas
 
 1. Perfil (pedido uma vez): sexo, altura, data de nascimento, peso atual, nível de atividade e déficit alvo.
-2. Formulário: data, peso, pescoço, cintura (e quadril se mulher). Cálculo automático do %BF ao salvar.
+2. Formulário: obrigatórios (marcados com *) são data, peso, pescoço e cintura — mais quadril para mulher (exigência da fórmula da Marinha por sexo). Ombro, peito, braço, perna (e quadril para homem) são opcionais. Cálculo automático do %BF ao salvar; botão desabilitado enquanto faltar campo obrigatório.
 3. Cartão "Metas de dieta": calorias e macros calculados do perfil (usa o peso da última medição quando existir).
 4. Gráficos (Recharts): linha do %BF e do peso ao longo do tempo, com indicação de tendência (subiu/desceu vs. registro anterior).
 5. Lista dos registros com opção de excluir.

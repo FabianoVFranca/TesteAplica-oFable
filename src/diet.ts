@@ -28,6 +28,8 @@ export interface DietGoals {
   carbsG: number;
   weeklyLossKg: number;
   flooredToSafeMinimum: boolean;
+  formula: 'katch-mcardle' | 'mifflin-st-jeor';
+  leanMassKg: number | null;
 }
 
 function ageFromBirthDate(birthDate: string): number {
@@ -40,12 +42,18 @@ function ageFromBirthDate(birthDate: string): number {
 }
 
 /**
- * Metas de dieta a partir do perfil e do peso atual.
- * BMR por Mifflin-St Jeor; déficit calórico com piso de segurança.
+ * Metas de dieta a partir do perfil, do peso atual e (quando disponível)
+ * do percentual de gordura corporal.
+ *
+ * Com %BF conhecido usa Katch-McArdle (BMR = 370 + 21.6 × massa magra):
+ * duas pessoas de 100 kg com 10% e 30% de gordura têm gastos diferentes,
+ * porque é a massa magra que consome mais energia. Sem %BF, cai no
+ * Mifflin-St Jeor (peso total, altura e idade).
  */
 export function calcDietGoals(
   profile: Profile,
   currentWeightKg: number | undefined,
+  bodyFatPercent?: number,
 ): DietGoals | null {
   const weight = currentWeightKg ?? profile.weightKg;
   if (
@@ -59,8 +67,21 @@ export function calcDietGoals(
   }
 
   const age = ageFromBirthDate(profile.birthDate);
-  const base = 10 * weight + 6.25 * profile.heightCm - 5 * age;
-  const bmr = profile.sex === 'male' ? base + 5 : base - 161;
+
+  const hasBf =
+    bodyFatPercent !== undefined && bodyFatPercent > 2 && bodyFatPercent < 60;
+  let bmr: number;
+  let formula: DietGoals['formula'];
+  let leanMassKg: number | null = null;
+  if (hasBf) {
+    leanMassKg = Math.round(weight * (1 - bodyFatPercent / 100) * 10) / 10;
+    bmr = 370 + 21.6 * leanMassKg;
+    formula = 'katch-mcardle';
+  } else {
+    const base = 10 * weight + 6.25 * profile.heightCm - 5 * age;
+    bmr = profile.sex === 'male' ? base + 5 : base - 161;
+    formula = 'mifflin-st-jeor';
+  }
   const tdee = bmr * ACTIVITY_FACTORS[profile.activityLevel];
 
   const deficit = (profile.deficitPercent ?? 25) / 100;
@@ -89,7 +110,21 @@ export function calcDietGoals(
     carbsG,
     weeklyLossKg: Math.round(weeklyLossKg * 100) / 100,
     flooredToSafeMinimum,
+    formula,
+    leanMassKg,
   };
+}
+
+/**
+ * %BF estimado para um peso projetado, assumindo que a massa magra atual
+ * é preservada (objetivo de treino + proteína alta em déficit).
+ */
+export function projectedBodyFat(
+  leanMassKg: number,
+  projectedWeightKg: number,
+): number | undefined {
+  if (projectedWeightKg <= leanMassKg) return undefined;
+  return ((projectedWeightKg - leanMassKg) / projectedWeightKg) * 100;
 }
 
 export interface MacroSplit {

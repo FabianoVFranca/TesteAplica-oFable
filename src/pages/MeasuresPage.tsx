@@ -7,6 +7,7 @@ import {
   calcDietGoals,
   caloriesForMonthlyFatLoss,
   macrosForCalories,
+  projectedBodyFat,
 } from '../diet';
 import { exportData, importData, uid } from '../storage';
 import Charts from '../components/Charts';
@@ -71,7 +72,8 @@ export default function MeasuresPage() {
   }
 
   const currentWeight = last?.weightKg ?? data.profile.weightKg;
-  const goals = calcDietGoals(data.profile, currentWeight);
+  const currentBf = last?.bodyFatPercent;
+  const goals = calcDietGoals(data.profile, currentWeight, currentBf);
 
   return (
     <div className="page">
@@ -111,6 +113,7 @@ export default function MeasuresPage() {
         goals={goals}
         profile={data.profile}
         currentWeight={currentWeight}
+        currentBf={currentBf}
       />
 
       <MeasurementForm profile={data.profile} onAdd={addMeasurement} />
@@ -188,10 +191,12 @@ function DietCard({
   goals,
   profile,
   currentWeight,
+  currentBf,
 }: {
   goals: ReturnType<typeof calcDietGoals>;
   profile: Profile;
   currentWeight: number | undefined;
+  currentBf: number | undefined;
 }) {
   if (!goals || !currentWeight) {
     return (
@@ -206,6 +211,8 @@ function DietCard({
   }
 
   // Projeção: metas recalculadas conforme o peso cai (passos de 4 kg).
+  // Com %BF conhecido, assume massa magra preservada: o %BF projetado
+  // diminui junto com o peso.
   const projectionWeights: number[] = [];
   const start = Math.round(currentWeight);
   for (let w = start; w >= 80; w -= 4) projectionWeights.push(w);
@@ -228,6 +235,21 @@ function DietCard({
         </div>
       </div>
 
+      {goals.formula === 'katch-mcardle' ? (
+        <p className="muted">
+          Calculado por <strong>Katch-McArdle</strong> usando sua massa magra de{' '}
+          <strong>{goals.leanMassKg} kg</strong> (gordura de {currentBf}% da
+          última medição). Quem tem mais músculo gasta mais — o cálculo
+          reconhece isso.
+        </p>
+      ) : (
+        <p className="muted">
+          Calculado por Mifflin-St Jeor (peso total). Registre uma medição com
+          pescoço e cintura para usar a fórmula por massa magra
+          (Katch-McArdle), mais precisa para o seu caso.
+        </p>
+      )}
+
       <CalorieMacroCalculator tdee={goals.tdee} weight={currentWeight} sex={profile.sex} />
 
       <h3>Metas conforme o peso cai</h3>
@@ -236,6 +258,7 @@ function DietCard({
           <thead>
             <tr>
               <th>Peso</th>
+              {goals.leanMassKg !== null && <th>%BF est.</th>}
               <th>kcal</th>
               <th>Prot</th>
               <th>Carb</th>
@@ -244,12 +267,20 @@ function DietCard({
           </thead>
           <tbody>
             {projectionWeights.map((w) => {
-              const g = calcDietGoals(profile, w);
+              const bfW =
+                goals.leanMassKg !== null
+                  ? projectedBodyFat(goals.leanMassKg, w)
+                  : undefined;
+              if (goals.leanMassKg !== null && bfW === undefined) return null;
+              const g = calcDietGoals(profile, w, bfW);
               if (!g) return null;
               const isCurrent = w === start;
               return (
                 <tr key={w} className={isCurrent ? 'current' : ''}>
                   <td>{w} kg</td>
+                  {goals.leanMassKg !== null && (
+                    <td>{bfW !== undefined ? `${bfW.toFixed(1)}%` : '—'}</td>
+                  )}
                   <td>{g.targetCalories}</td>
                   <td>{g.proteinG} g</td>
                   <td>{g.carbsG} g</td>
@@ -261,8 +292,11 @@ function DietCard({
         </table>
       </div>
       <p className="muted">
-        Recalcule ajustando o "Peso atual" no perfil ou registrando novas
-        medições. A linha destacada é o seu peso atual.
+        {goals.leanMassKg !== null
+          ? 'A projeção assume que a massa magra é preservada (treino de força + proteína alta): o %BF estimado cai junto com o peso. '
+          : ''}
+        Recalcule registrando novas medições. A linha destacada é o seu peso
+        atual.
       </p>
     </div>
   );
@@ -388,12 +422,26 @@ function MeasurementForm({
     setShoulderCm('');
   }
 
+  const missingRequired =
+    !(+weightKg > 0) ||
+    !(+neckCm > 0) ||
+    !(+waistCm > 0) ||
+    (profile.sex === 'female' && !(+hipCm > 0));
+
   return (
     <div className="card">
       <h2>Nova medição</h2>
+      <p className="muted">
+        Campos com * são necessários para calcular a gordura corporal (fórmula
+        da Marinha:{' '}
+        {profile.sex === 'male'
+          ? 'pescoço, cintura e altura'
+          : 'pescoço, cintura, quadril e altura'}
+        ). O resto é opcional.
+      </p>
       <div className="row">
         <div className="field">
-          <label>Data</label>
+          <label>Data *</label>
           <input
             type="date"
             value={date}
@@ -401,10 +449,11 @@ function MeasurementForm({
           />
         </div>
         <div className="field">
-          <label>Peso (kg)</label>
+          <label>Peso (kg) *</label>
           <input
             type="number"
             step={0.1}
+            required
             value={weightKg}
             onChange={(e) => setWeightKg(e.target.value)}
           />
@@ -412,19 +461,21 @@ function MeasurementForm({
       </div>
       <div className="row">
         <div className="field">
-          <label>Pescoço (cm)</label>
+          <label>Pescoço (cm) *</label>
           <input
             type="number"
             step={0.1}
+            required
             value={neckCm}
             onChange={(e) => setNeckCm(e.target.value)}
           />
         </div>
         <div className="field">
-          <label>Cintura (cm)</label>
+          <label>Cintura (cm) *</label>
           <input
             type="number"
             step={0.1}
+            required
             value={waistCm}
             onChange={(e) => setWaistCm(e.target.value)}
           />
@@ -432,10 +483,11 @@ function MeasurementForm({
       </div>
       {profile.sex === 'female' && (
         <div className="field">
-          <label>Quadril (cm)</label>
+          <label>Quadril (cm) *</label>
           <input
             type="number"
             step={0.1}
+            required
             value={hipCm}
             onChange={(e) => setHipCm(e.target.value)}
           />
@@ -500,7 +552,14 @@ function MeasurementForm({
           <strong style={{ color: 'var(--accent)' }}>{preview}%</strong>
         </p>
       )}
-      <button className="btn-primary btn-block" onClick={save}>
+      {missingRequired && (
+        <p className="muted">Preencha os campos com * para salvar.</p>
+      )}
+      <button
+        className="btn-primary btn-block"
+        disabled={missingRequired || preview === null}
+        onClick={save}
+      >
         Salvar medição
       </button>
     </div>
