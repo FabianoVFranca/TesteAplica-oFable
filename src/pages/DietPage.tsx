@@ -9,6 +9,17 @@ function todayStr(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+// Destaca o estado de preparo para evitar confusão entre 100 g cru e cozido.
+function prepTag(name: string): string | null {
+  const n = name.toLowerCase();
+  if (/\bcrua?s?\b/.test(n)) return 'CRU';
+  if (/\bcozid[oa]s?\b/.test(n)) return 'COZIDO';
+  if (/\bgrelhad[oa]s?\b/.test(n)) return 'GRELHADO';
+  if (/\bassad[oa]s?\b/.test(n)) return 'ASSADO';
+  if (/\bfrit[oa]s?\b/.test(n)) return 'FRITO';
+  return null;
+}
+
 export default function DietPage() {
   const { data, saveFoodLog, deleteFoodLog } = useStore();
   const [date, setDate] = useState(todayStr());
@@ -266,10 +277,18 @@ function FoodSearch({
                 className="picker-item"
                 onClick={() => setSelected(r)}
               >
-                <strong>{r.name}</strong>
+                <strong>
+                  {r.name}
+                  {prepTag(r.name) && (
+                    <span className="tag" style={{ marginLeft: 6 }}>
+                      {prepTag(r.name)}
+                    </span>
+                  )}
+                </strong>
                 <span className="muted">
-                  {r.detail} · {r.per100.kcal} kcal/100g · P {r.per100.proteinG} · C{' '}
-                  {r.per100.carbsG} · G {r.per100.fatG}
+                  {r.detail} · {r.per100.kcal} kcal/100g (peso{' '}
+                  {prepTag(r.name)?.toLowerCase() ?? 'como descrito'}) · P{' '}
+                  {r.per100.proteinG} · C {r.per100.carbsG} · G {r.per100.fatG}
                 </span>
               </button>
             ))}
