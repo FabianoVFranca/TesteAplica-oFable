@@ -469,6 +469,13 @@ button:disabled {
   font-size: 0.78rem;
 }
 
+.picker-desc {
+  font-size: 0.78rem;
+  color: var(--text-dim);
+  font-style: italic;
+  line-height: 1.35;
+}
+
 .bar-row {
   display: grid;
   grid-template-columns: 120px 1fr 40px;

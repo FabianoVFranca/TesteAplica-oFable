@@ -78,6 +78,7 @@ export default function ExercisePicker({ onSelect, onClose }: Props) {
                     .map((m) => MUSCLE_GROUP_LABELS[m.group])
                     .join(', ')}`}
               </span>
+              <span className="picker-desc">{e.description}</span>
             </button>
           ))}
         </div>
