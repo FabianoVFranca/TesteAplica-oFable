@@ -11,12 +11,15 @@
 const env = import.meta.env;
 
 export const firebaseConfig = {
-  apiKey: env.VITE_FIREBASE_API_KEY ?? 'COLE_SUA_API_KEY',
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN ?? 'COLE_SEU_PROJETO.firebaseapp.com',
-  projectId: env.VITE_FIREBASE_PROJECT_ID ?? 'COLE_SEU_PROJECT_ID',
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET ?? 'COLE_SEU_PROJETO.appspot.com',
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID ?? 'COLE_SEU_SENDER_ID',
-  appId: env.VITE_FIREBASE_APP_ID ?? 'COLE_SEU_APP_ID',
+  apiKey: env.VITE_FIREBASE_API_KEY ?? 'AIzaSyB3e64sVPXnZAzbv_MnyQS92KGo_q-hGa0',
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN ?? 'testefable.firebaseapp.com',
+  projectId: env.VITE_FIREBASE_PROJECT_ID ?? 'testefable',
+  storageBucket:
+    env.VITE_FIREBASE_STORAGE_BUCKET ?? 'testefable.firebasestorage.app',
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID ?? '349621014925',
+  appId:
+    env.VITE_FIREBASE_APP_ID ??
+    '1:349621014925:web:5b46278d1f2edcea7dedc4',
 };
 
 export const isFirebaseConfigured = !firebaseConfig.apiKey.startsWith('COLE_');
