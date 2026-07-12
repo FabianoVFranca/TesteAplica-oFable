@@ -4,8 +4,8 @@ import {
   AiNotConfiguredError,
   getSavedGeminiKey,
   parseWorkoutPlanWithAI,
-  saveGeminiKey,
 } from '../ai';
+import GeminiKeyField from './GeminiKeyField';
 
 interface Props {
   onCreate: (templates: WorkoutTemplate[]) => void;
@@ -17,7 +17,6 @@ export default function AiPlanImport({ onCreate }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showKeyField, setShowKeyField] = useState(false);
-  const [keyInput, setKeyInput] = useState('');
 
   async function run() {
     setLoading(true);
@@ -84,35 +83,15 @@ export default function AiPlanImport({ onCreate }: Props) {
       )}
 
       {(showKeyField || hasKey) && (
-        <div className="field">
-          <label>
-            Chave do Google AI Studio (grátis em aistudio.google.com/apikey)
-            {hasKey && ' — já salva neste aparelho'}
-          </label>
-          <div className="row">
-            <input
-              type="password"
-              placeholder={hasKey ? '••••••••••••' : 'Cole a chave AIza…'}
-              value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
-            />
-            <button
-              className="btn-ghost btn-sm"
-              style={{ flex: '0 0 auto' }}
-              onClick={() => {
-                saveGeminiKey(keyInput);
-                setKeyInput('');
-                setError(
-                  keyInput.trim()
-                    ? null
-                    : 'Chave removida. A IA voltará a usar o Firebase AI Logic.',
-                );
-              }}
-            >
-              {keyInput.trim() ? 'Salvar chave' : 'Remover'}
-            </button>
-          </div>
-        </div>
+        <GeminiKeyField
+          onSaved={(saved) =>
+            setError(
+              saved
+                ? null
+                : 'Chave removida. A IA voltará a usar o Firebase AI Logic.',
+            )
+          }
+        />
       )}
       {!showKeyField && !hasKey && (
         <button

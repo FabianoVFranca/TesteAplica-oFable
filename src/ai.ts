@@ -194,43 +194,69 @@ export function saveGeminiKey(key: string): void {
   }
 }
 
+// Modelos Flash gratuitos, em ordem de preferência. Se um for aposentado
+// (404), tentamos o próximo automaticamente.
+const MODEL_CANDIDATES = [
+  'gemini-flash-latest',
+  'gemini-2.5-flash',
+  'gemini-3-flash',
+];
+
 async function generateWithPersonalKey(
   prompt: string,
   key: string,
   systemInstruction: string = SYSTEM_INSTRUCTION,
 ): Promise<string> {
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: systemInstruction }] },
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { response_mime_type: 'application/json' },
-      }),
-    },
-  );
-  if (!res.ok) {
-    if (res.status === 400 || res.status === 403) {
-      throw new Error(
-        'Chave do Google AI Studio inválida ou sem permissão. Gere uma nova em aistudio.google.com/apikey e salve de novo.',
-      );
+  let lastError = '';
+  for (const modelName of MODEL_CANDIDATES) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(key)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemInstruction }] },
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { response_mime_type: 'application/json' },
+        }),
+      },
+    );
+
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const err = (await res.json()) as { error?: { message?: string } };
+        detail = err.error?.message ?? '';
+      } catch {
+        /* corpo não-JSON */
+      }
+      lastError = `HTTP ${res.status}${detail ? `: ${detail}` : ''}`;
+
+      if (res.status === 404) continue; // modelo aposentado: tenta o próximo
+      if (res.status === 400 || res.status === 403) {
+        throw new Error(
+          `Chave do Google AI Studio inválida ou sem permissão (${lastError}). Gere uma nova em aistudio.google.com/apikey e salve de novo.`,
+        );
+      }
+      if (res.status === 429) {
+        throw new Error(
+          'Limite gratuito do Gemini atingido por agora. Aguarde um minuto e tente de novo.',
+        );
+      }
+      throw new Error(`Falha na API do Gemini (${lastError}).`);
     }
-    if (res.status === 429) {
-      throw new Error(
-        'Limite gratuito do Gemini atingido por agora. Aguarde um minuto e tente de novo.',
-      );
-    }
-    throw new Error(`Falha na API do Gemini (HTTP ${res.status}).`);
+
+    const json = (await res.json()) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    };
+    const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) throw new Error('A IA não retornou conteúdo. Tente novamente.');
+    // Remove cercas de código caso o modelo as inclua
+    return text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   }
-  const json = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  };
-  const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) throw new Error('A IA não retornou conteúdo. Tente novamente.');
-  // Remove cercas de código caso o modelo as inclua
-  return text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  throw new Error(
+    `Nenhum modelo Gemini disponível para esta chave (${lastError}).`,
+  );
 }
 
 interface AiExercise {

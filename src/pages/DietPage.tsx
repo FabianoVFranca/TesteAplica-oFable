@@ -15,7 +15,8 @@ import {
   searchTaco,
   type FoodResult,
 } from '../foods';
-import { generateDietWithAI, type AiDietMeal } from '../ai';
+import { AiNotConfiguredError, generateDietWithAI, type AiDietMeal } from '../ai';
+import GeminiKeyField from '../components/GeminiKeyField';
 import { uid } from '../storage';
 
 function todayStr(): string {
@@ -593,6 +594,7 @@ function AiDietBuilder({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [meals, setMeals] = useState<AiDietMeal[] | null>(null);
+  const [showKeyField, setShowKeyField] = useState(false);
 
   if (!goals) return null;
 
@@ -615,6 +617,7 @@ function AiDietBuilder({
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erro inesperado.');
+      if (e instanceof AiNotConfiguredError) setShowKeyField(true);
     } finally {
       setLoading(false);
     }
@@ -677,6 +680,7 @@ function AiDietBuilder({
           {error}
         </p>
       )}
+      {showKeyField && <GeminiKeyField onSaved={() => setError(null)} />}
 
       {meals && (
         <div>
