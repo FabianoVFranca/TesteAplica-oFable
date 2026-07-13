@@ -4,8 +4,11 @@ import type {
   WorkoutSession,
   WorkoutTemplate,
 } from '../types';
+import type { PickedExercise } from '../exerciseCatalog';
 import { uid } from '../storage';
+import { useStore } from '../store';
 import { unlockAudio } from '../audio';
+import ExercisePicker from './ExercisePicker';
 import RestTimer from './RestTimer';
 
 interface Props {
@@ -73,10 +76,12 @@ export default function SessionRunner({
   onFinish,
   onCancel,
 }: Props) {
+  const { data } = useStore();
   const [session, setSession] = useState<WorkoutSession>(
     () => initialSession ?? buildSession(template),
   );
   const [timer, setTimer] = useState<number | null>(null);
+  const [picking, setPicking] = useState(false);
 
   // Rascunho: se a página recarregar no meio do treino, nada se perde.
   useEffect(() => {
@@ -179,6 +184,49 @@ export default function SessionRunner({
           ? { ...ex, sets: ex.sets.slice(0, -1) }
           : ex,
       ),
+    }));
+  }
+
+  function addExercise(picked: PickedExercise) {
+    const newEx: SessionExercise =
+      picked.type === 'cardio'
+        ? {
+            exerciseId: uid(),
+            name: picked.name,
+            type: 'cardio',
+            muscles: picked.muscles,
+            restSeconds: 0,
+            sets: [],
+            durationMin: null,
+            distanceKm: null,
+            inclinePercent: null,
+            caloriesKcal: null,
+            completedAt: null,
+          }
+        : {
+            exerciseId: uid(),
+            name: picked.name,
+            type: 'strength',
+            muscles: picked.muscles,
+            restSeconds: 90,
+            caloriesKcal: null,
+            sets: Array.from({ length: 3 }, () => ({
+              plannedReps: 10,
+              actualReps: 10,
+              weight: null,
+              completedAt: null,
+            })),
+          };
+    setSession((s) => ({ ...s, exercises: [...s.exercises, newEx] }));
+    setPicking(false);
+  }
+
+  function removeExercise(exIdx: number) {
+    const ex = session.exercises[exIdx];
+    if (!window.confirm(`Remover "${ex.name}" desta sessão?`)) return;
+    setSession((s) => ({
+      ...s,
+      exercises: s.exercises.filter((_, i) => i !== exIdx),
     }));
   }
 
@@ -400,14 +448,56 @@ export default function SessionRunner({
                   + série
                 </button>
               </div>
+              <div className="field" style={{ marginTop: 8 }}>
+                <label>Calorias (relógio, opcional)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={ex.caloriesKcal ?? ''}
+                  placeholder="—"
+                  onChange={(e) =>
+                    updateCardio(exIdx, {
+                      caloriesKcal:
+                        e.target.value === '' ? null : +e.target.value,
+                    })
+                  }
+                />
+              </div>
             </div>
           )}
+
+          <button
+            className="btn-danger btn-sm"
+            style={{ marginTop: 10 }}
+            onClick={() => removeExercise(exIdx)}
+          >
+            Remover exercício
+          </button>
         </div>
       ))}
 
-      <button className="btn-success btn-block" onClick={finish}>
+      <button
+        className="btn-ghost btn-block"
+        onClick={() => setPicking(true)}
+      >
+        + Adicionar exercício
+      </button>
+
+      <button
+        className="btn-success btn-block"
+        style={{ marginTop: 8 }}
+        onClick={finish}
+      >
         Finalizar treino
       </button>
+
+      {picking && (
+        <ExercisePicker
+          customExercises={data.customExercises}
+          onClose={() => setPicking(false)}
+          onSelect={addExercise}
+        />
+      )}
     </div>
   );
 }

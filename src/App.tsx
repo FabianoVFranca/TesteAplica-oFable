@@ -2,6 +2,7 @@ import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import WorkoutPage from './pages/WorkoutPage';
 import DietPage from './pages/DietPage';
 import MeasuresPage from './pages/MeasuresPage';
+import AgendaPage from './pages/AgendaPage';
 import { useAuth } from './auth';
 import { useStore } from './store';
 
@@ -28,6 +29,7 @@ export default function App() {
           <Route path="/treino" element={<WorkoutPage />} />
           <Route path="/dieta" element={<DietPage />} />
           <Route path="/medidas" element={<MeasuresPage />} />
+          <Route path="/agenda" element={<AgendaPage />} />
           <Route path="*" element={<Navigate to="/treino" replace />} />
         </Routes>
       )}
@@ -44,6 +46,10 @@ export default function App() {
         <NavLink to="/medidas">
           <span className="nav-icon">📏</span>
           Medidas
+        </NavLink>
+        <NavLink to="/agenda">
+          <span className="nav-icon">📋</span>
+          Agenda
         </NavLink>
       </nav>
     </div>

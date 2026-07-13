@@ -128,7 +128,7 @@ export interface FoodPer100 {
   fatG: number;
 }
 
-export type FoodSource = 'taco' | 'off' | 'custom' | 'ai';
+export type FoodSource = 'taco' | 'custom';
 
 export type FoodUnit = 'g' | 'ml' | 'porcao';
 
@@ -158,6 +158,26 @@ export interface CustomFood {
   portionGrams?: number; // "1 porção = X g/ml" (habilita a unidade porção)
 }
 
+// Exercício criado pelo usuário (reutilizável no catálogo/seletor)
+export interface CustomExercise {
+  id: string;
+  name: string;
+  type: ExerciseType;
+  muscles?: ExerciseMuscles;
+  createdAt: string;
+}
+
+export interface TodoItem {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  time?: string; // HH:mm (opcional)
+  done: boolean;
+  notes?: string;
+  createdAt: string;
+  completedAt?: string | null;
+}
+
 export interface AppData {
   schemaVersion: 2;
   profile: Profile | null;
@@ -166,4 +186,6 @@ export interface AppData {
   measurements: Measurement[];
   foodLogs: FoodDayLog[];
   customFoods: CustomFood[];
+  customExercises: CustomExercise[];
+  todos: TodoItem[];
 }

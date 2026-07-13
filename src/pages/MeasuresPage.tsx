@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { useStore } from '../store';
+import { useAuth } from '../auth';
+import { exerciseCaloriesForDay, readDraftSession } from '../workoutCalories';
 import type {
   ActivityLevel,
   Measurement,
@@ -20,6 +22,7 @@ export default function MeasuresPage() {
     deleteMeasurement,
     replaceAll,
   } = useStore();
+  const { user } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
   const [editingProfile, setEditingProfile] = useState(false);
 
@@ -75,6 +78,13 @@ export default function MeasuresPage() {
   const currentBf = last?.bodyFatPercent;
   const goals = calcDietGoals(data.profile, currentWeight, currentBf);
 
+  const today = new Date().toISOString().slice(0, 10);
+  const todayBurn = exerciseCaloriesForDay(
+    data.sessions,
+    today,
+    readDraftSession(user?.uid),
+  );
+
   return (
     <div className="page">
       <div className="list-item">
@@ -114,6 +124,7 @@ export default function MeasuresPage() {
         profile={data.profile}
         currentWeight={currentWeight}
         currentBf={currentBf}
+        todayBurn={todayBurn}
       />
 
       <MeasurementForm profile={data.profile} onAdd={addMeasurement} />
@@ -192,11 +203,13 @@ function DietCard({
   profile,
   currentWeight,
   currentBf,
+  todayBurn,
 }: {
   goals: ReturnType<typeof calcDietGoals>;
   profile: Profile;
   currentWeight: number | undefined;
   currentBf: number | undefined;
+  todayBurn: number;
 }) {
   if (!goals || !currentWeight) {
     return (
@@ -222,8 +235,8 @@ function DietCard({
       <h2>Metas de dieta</h2>
       <div className="stat-grid">
         <div className="stat">
-          <div className="value">{goals.tdee}</div>
-          <div className="label">Gasto (TDEE)</div>
+          <div className="value">{goals.tdee + todayBurn}</div>
+          <div className="label">Gasto estimado (hoje)</div>
         </div>
         <div className="stat">
           <div className="value">{goals.targetCalories}</div>
@@ -236,6 +249,13 @@ function DietCard({
           </div>
         </div>
       </div>
+
+      {todayBurn > 0 && (
+        <p className="muted">
+          Gasto de hoje = base de {goals.tdee} kcal + {todayBurn} kcal de treino
+          registradas no relógio.
+        </p>
+      )}
 
       {goals.formula === 'katch-mcardle' ? (
         <p className="muted">

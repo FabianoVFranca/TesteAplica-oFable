@@ -6,7 +6,8 @@ import type {
   WorkoutTemplate,
 } from '../types';
 import { uid } from '../storage';
-import { MUSCLE_GROUP_LABELS, musclesOf } from '../exerciseCatalog';
+import { MUSCLE_GROUP_LABELS } from '../exerciseCatalog';
+import { useStore } from '../store';
 import ExercisePicker from './ExercisePicker';
 
 interface Props {
@@ -36,6 +37,7 @@ function newExercise(): ExerciseTemplate {
 }
 
 export default function TemplateEditor({ initial, onSave, onCancel }: Props) {
+  const { data } = useStore();
   const [name, setName] = useState(initial?.name ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [exercises, setExercises] = useState<ExerciseTemplate[]>(
@@ -306,15 +308,14 @@ export default function TemplateEditor({ initial, onSave, onCancel }: Props) {
 
       {pickingFor !== null && (
         <ExercisePicker
+          customExercises={data.customExercises}
           onClose={() => setPickingFor(null)}
-          onSelect={(catalogEx) => {
+          onSelect={(picked) => {
             updateExercise(pickingFor, {
-              name: catalogEx.name,
-              type: catalogEx.type,
-              muscles: musclesOf(catalogEx),
-              ...(catalogEx.type === 'cardio'
-                ? { durationMin: 20 }
-                : {}),
+              name: picked.name,
+              type: picked.type,
+              muscles: picked.muscles,
+              ...(picked.type === 'cardio' ? { durationMin: 20 } : {}),
             });
             setPickingFor(null);
           }}

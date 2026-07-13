@@ -7,16 +7,15 @@ import type {
   FoodPer100,
   FoodUnit,
 } from '../types';
+import { useAuth } from '../auth';
 import { calcDietGoals } from '../diet';
 import {
   scaleEntry,
   searchCustomFoods,
-  searchOpenFoodFacts,
   searchTaco,
   type FoodResult,
 } from '../foods';
-import { AiNotConfiguredError, generateDietWithAI, type AiDietMeal } from '../ai';
-import GeminiKeyField from '../components/GeminiKeyField';
+import { exerciseCaloriesForDay, readDraftSession } from '../workoutCalories';
 import { uid } from '../storage';
 
 function todayStr(): string {
@@ -44,6 +43,7 @@ function unitLabel(entry: FoodEntry): string {
 export default function DietPage() {
   const { data, saveFoodLog, deleteFoodLog, saveCustomFood, deleteCustomFood } =
     useStore();
+  const { user } = useAuth();
   const [date, setDate] = useState(todayStr());
 
   const log: FoodDayLog = useMemo(
@@ -64,6 +64,12 @@ export default function DietPage() {
         last?.bodyFatPercent,
       )
     : null;
+
+  const burn = exerciseCaloriesForDay(
+    data.sessions,
+    date,
+    readDraftSession(user?.uid),
+  );
 
   const totals = useMemo(() => {
     return log.entries.reduce(
@@ -99,10 +105,6 @@ export default function DietPage() {
     saveFoodLog({ ...log, entries: [...log.entries, entry] });
   }
 
-  function addEntries(entries: FoodEntry[]) {
-    saveFoodLog({ ...log, entries: [...log.entries, ...entries] });
-  }
-
   function removeEntry(id: string) {
     const entries = log.entries.filter((e) => e.id !== id);
     if (entries.length === 0) {
@@ -121,7 +123,7 @@ export default function DietPage() {
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
       </div>
 
-      <DayProgress totals={totals} goals={goals} />
+      <DayProgress totals={totals} goals={goals} burn={burn} />
 
       <FoodSearch
         onAdd={addEntry}
@@ -130,8 +132,6 @@ export default function DietPage() {
         onSaveCustomFood={saveCustomFood}
         onDeleteCustomFood={deleteCustomFood}
       />
-
-      <AiDietBuilder goals={goals} onAddAll={addEntries} />
 
       <div className="card">
         <h2>Registrado no dia</h2>
@@ -167,9 +167,11 @@ export default function DietPage() {
 function DayProgress({
   totals,
   goals,
+  burn,
 }: {
   totals: FoodPer100;
   goals: ReturnType<typeof calcDietGoals>;
+  burn: number;
 }) {
   const rows: { label: string; value: number; target: number | null; unit: string }[] =
     [
@@ -210,6 +212,18 @@ function DayProgress({
           </div>
         );
       })}
+      {goals && (
+        <p className="muted" style={{ marginTop: 10 }}>
+          Gasto estimado no dia:{' '}
+          <strong>{goals.tdee + burn} kcal</strong>
+          {burn > 0 && ` (base ${goals.tdee} + ${burn} de treino)`}. Saldo:{' '}
+          <strong>
+            {Math.round(totals.kcal) - (goals.tdee + burn) > 0 ? '+' : ''}
+            {Math.round(totals.kcal) - (goals.tdee + burn)} kcal
+          </strong>
+          .
+        </p>
+      )}
     </div>
   );
 }
@@ -228,8 +242,6 @@ function FoodSearch({
   onDeleteCustomFood: (id: string) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [offResults, setOffResults] = useState<FoodResult[] | null>(null);
-  const [offLoading, setOffLoading] = useState(false);
   const [selected, setSelected] = useState<FoodResult | null>(null);
   const [quantity, setQuantity] = useState('100');
   const [unit, setUnit] = useState<FoodUnit>('g');
@@ -240,22 +252,6 @@ function FoodSearch({
     () => searchCustomFoods(customFoods, query),
     [customFoods, query],
   );
-
-  async function searchOff() {
-    setOffLoading(true);
-    setOffResults(null);
-    try {
-      setOffResults(await searchOpenFoodFacts(query));
-    } catch (err) {
-      window.alert(
-        err instanceof Error
-          ? err.message
-          : 'Falha na busca online. Verifique sua conexão.',
-      );
-    } finally {
-      setOffLoading(false);
-    }
-  }
 
   function select(result: FoodResult) {
     setSelected(result);
@@ -281,11 +277,10 @@ function FoodSearch({
     });
     setSelected(null);
     setQuery('');
-    setOffResults(null);
     setQuantity('100');
   }
 
-  const results = [...customResults, ...tacoResults, ...(offResults ?? [])];
+  const results = [...customResults, ...tacoResults];
 
   return (
     <div className="card">
@@ -314,23 +309,9 @@ function FoodSearch({
             <input
               placeholder="Buscar (ex: arroz, frango, banana)…"
               value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setOffResults(null);
-              }}
+              onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          {query.trim().length >= 2 && (
-            <button
-              className="btn-ghost btn-sm btn-block"
-              disabled={offLoading}
-              onClick={searchOff}
-            >
-              {offLoading
-                ? 'Buscando…'
-                : '🌐 Buscar produto embalado / código de barras'}
-            </button>
-          )}
           <button
             className="btn-ghost btn-sm btn-block"
             style={{ marginTop: 6 }}
@@ -372,11 +353,12 @@ function FoodSearch({
                 )}
               </div>
             ))}
-            {query.trim().length >= 2 &&
-              results.length === 0 &&
-              offResults !== null && (
-                <div className="empty">Nada encontrado.</div>
-              )}
+            {query.trim().length >= 2 && results.length === 0 && (
+              <div className="empty">
+                Nada encontrado. Toque em "Criar meu próprio alimento" para
+                cadastrar.
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -582,159 +564,3 @@ function CustomFoodForm({
   );
 }
 
-function AiDietBuilder({
-  goals,
-  onAddAll,
-}: {
-  goals: ReturnType<typeof calcDietGoals>;
-  onAddAll: (entries: FoodEntry[]) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [preferences, setPreferences] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [meals, setMeals] = useState<AiDietMeal[] | null>(null);
-  const [showKeyField, setShowKeyField] = useState(false);
-
-  if (!goals) return null;
-
-  async function run() {
-    if (!goals) return;
-    setLoading(true);
-    setError(null);
-    setMeals(null);
-    try {
-      setMeals(
-        await generateDietWithAI(
-          {
-            kcal: goals.targetCalories,
-            proteinG: goals.proteinG,
-            carbsG: goals.carbsG,
-            fatG: goals.fatG,
-          },
-          preferences,
-        ),
-      );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erro inesperado.');
-      if (e instanceof AiNotConfiguredError) setShowKeyField(true);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function addAll() {
-    if (!meals) return;
-    const entries: FoodEntry[] = meals.flatMap((meal) =>
-      meal.items.map((item) => {
-        const g = Math.max(1, Math.round(item.grams));
-        const factor = 100 / g;
-        return {
-          id: uid(),
-          name: `${item.food} (${meal.name})`,
-          source: 'ai' as const,
-          grams: g,
-          quantity: g,
-          unit: 'g' as const,
-          per100: {
-            kcal: Math.round(item.kcal * factor),
-            proteinG: Math.round(item.proteinG * factor * 10) / 10,
-            carbsG: Math.round(item.carbsG * factor * 10) / 10,
-            fatG: Math.round(item.fatG * factor * 10) / 10,
-          },
-        };
-      }),
-    );
-    onAddAll(entries);
-    setMeals(null);
-    setOpen(false);
-  }
-
-  if (!open) {
-    return (
-      <button className="btn-ghost btn-block" onClick={() => setOpen(true)}>
-        ✨ Montar dieta com IA
-      </button>
-    );
-  }
-
-  return (
-    <div className="card">
-      <h2>Montar dieta com IA</h2>
-      <p className="muted">
-        A IA monta um cardápio de 1 dia batendo suas metas (
-        {goals.targetCalories} kcal · P {goals.proteinG} g · C {goals.carbsG} g ·
-        G {goals.fatG} g). Depois é só adicionar ao registro do dia.
-      </p>
-      <div className="field">
-        <label>Preferências ou restrições (opcional)</label>
-        <textarea
-          rows={2}
-          value={preferences}
-          onChange={(e) => setPreferences(e.target.value)}
-          placeholder="Ex: sem lactose, 4 refeições, gosto de ovo e frango, não como peixe"
-        />
-      </div>
-      {error && (
-        <p className="muted" style={{ color: 'var(--danger)' }}>
-          {error}
-        </p>
-      )}
-      {showKeyField && <GeminiKeyField onSaved={() => setError(null)} />}
-
-      {meals && (
-        <div>
-          {meals.map((meal, i) => (
-            <div key={i} style={{ marginBottom: 12 }}>
-              <strong>{meal.name}</strong>
-              {meal.items.map((item, j) => (
-                <div key={j} className="muted">
-                  {item.food} — {Math.round(item.grams)} g ({Math.round(item.kcal)}{' '}
-                  kcal · P {Math.round(item.proteinG)} · C {Math.round(item.carbsG)}{' '}
-                  · G {Math.round(item.fatG)})
-                </div>
-              ))}
-            </div>
-          ))}
-          <p className="muted">
-            Total: {Math.round(meals.reduce((a, m) => a + m.items.reduce((b, i) => b + i.kcal, 0), 0))}{' '}
-            kcal
-          </p>
-        </div>
-      )}
-
-      <div className="row">
-        <button
-          className="btn-ghost"
-          disabled={loading}
-          onClick={() => {
-            setOpen(false);
-            setMeals(null);
-            setError(null);
-          }}
-        >
-          Fechar
-        </button>
-        {meals ? (
-          <button className="btn-success" onClick={addAll}>
-            Adicionar tudo ao dia
-          </button>
-        ) : (
-          <button className="btn-primary" disabled={loading} onClick={run}>
-            {loading ? 'Montando cardápio…' : 'Gerar cardápio'}
-          </button>
-        )}
-      </div>
-      {meals && (
-        <button
-          className="btn-ghost btn-sm btn-block"
-          style={{ marginTop: 8 }}
-          disabled={loading}
-          onClick={run}
-        >
-          Gerar outra opção
-        </button>
-      )}
-    </div>
-  );
-}

@@ -19,10 +19,12 @@ import {
 } from 'firebase/firestore';
 import type {
   AppData,
+  CustomExercise,
   CustomFood,
   FoodDayLog,
   Measurement,
   Profile,
+  TodoItem,
   WorkoutSession,
   WorkoutTemplate,
 } from './types';
@@ -43,6 +45,10 @@ interface Store {
   deleteFoodLog: (id: string) => void;
   saveCustomFood: (food: CustomFood) => void;
   deleteCustomFood: (id: string) => void;
+  saveCustomExercise: (exercise: CustomExercise) => void;
+  deleteCustomExercise: (id: string) => void;
+  saveTodo: (todo: TodoItem) => void;
+  deleteTodo: (id: string) => void;
   replaceAll: (data: AppData) => Promise<void>;
 }
 
@@ -61,6 +67,8 @@ export function StoreProvider({
   const [measurements, setMeasurements] = useState<Measurement[]>([]);
   const [foodLogs, setFoodLogs] = useState<FoodDayLog[]>([]);
   const [customFoods, setCustomFoods] = useState<CustomFood[]>([]);
+  const [customExercises, setCustomExercises] = useState<CustomExercise[]>([]);
+  const [todos, setTodos] = useState<TodoItem[]>([]);
   const [loaded, setLoaded] = useState({
     user: false,
     templates: false,
@@ -68,6 +76,8 @@ export function StoreProvider({
     measurements: false,
     foodLogs: false,
     customFoods: false,
+    customExercises: false,
+    todos: false,
   });
   const legacyChecked = useRef(false);
 
@@ -92,6 +102,11 @@ export function StoreProvider({
     () => collection(db, 'users', uid, 'customFoods'),
     [uid],
   );
+  const customExercisesCol = useMemo(
+    () => collection(db, 'users', uid, 'customExercises'),
+    [uid],
+  );
+  const todosCol = useMemo(() => collection(db, 'users', uid, 'todos'), [uid]);
 
   useEffect(() => {
     const unsubs = [
@@ -128,9 +143,20 @@ export function StoreProvider({
         setCustomFoods(list);
         setLoaded((l) => ({ ...l, customFoods: true }));
       }),
+      onSnapshot(customExercisesCol, (snap) => {
+        const list = snap.docs.map((doc) => doc.data() as CustomExercise);
+        list.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+        setCustomExercises(list);
+        setLoaded((l) => ({ ...l, customExercises: true }));
+      }),
+      onSnapshot(todosCol, (snap) => {
+        const list = snap.docs.map((doc) => doc.data() as TodoItem);
+        setTodos(list);
+        setLoaded((l) => ({ ...l, todos: true }));
+      }),
     ];
     return () => unsubs.forEach((u) => u());
-  }, [userDoc, templatesCol, sessionsCol, measurementsCol, foodLogsCol, customFoodsCol]);
+  }, [userDoc, templatesCol, sessionsCol, measurementsCol, foodLogsCol, customFoodsCol, customExercisesCol, todosCol]);
 
   const loading = !Object.values(loaded).every(Boolean);
 
@@ -143,8 +169,10 @@ export function StoreProvider({
       measurements,
       foodLogs,
       customFoods,
+      customExercises,
+      todos,
     }),
-    [profile, templates, sessions, measurements, foodLogs, customFoods],
+    [profile, templates, sessions, measurements, foodLogs, customFoods, customExercises, todos],
   );
 
   const replaceAll = useCallback(
@@ -161,6 +189,10 @@ export function StoreProvider({
       const nextMeasurementIds = new Set(next.measurements.map((m) => m.id));
       const nextFoodLogIds = new Set(next.foodLogs.map((f) => f.id));
       const nextCustomFoodIds = new Set(next.customFoods.map((c) => c.id));
+      const nextCustomExerciseIds = new Set(
+        next.customExercises.map((c) => c.id),
+      );
+      const nextTodoIds = new Set(next.todos.map((t) => t.id));
       templates.forEach((t) => {
         if (!nextTemplateIds.has(t.id))
           ops.push((b) => b.delete(doc(templatesCol, t.id)));
@@ -181,6 +213,14 @@ export function StoreProvider({
         if (!nextCustomFoodIds.has(c.id))
           ops.push((b) => b.delete(doc(customFoodsCol, c.id)));
       });
+      customExercises.forEach((c) => {
+        if (!nextCustomExerciseIds.has(c.id))
+          ops.push((b) => b.delete(doc(customExercisesCol, c.id)));
+      });
+      todos.forEach((t) => {
+        if (!nextTodoIds.has(t.id))
+          ops.push((b) => b.delete(doc(todosCol, t.id)));
+      });
       next.templates.forEach((t) =>
         ops.push((b) => b.set(doc(templatesCol, t.id), t)),
       );
@@ -196,6 +236,12 @@ export function StoreProvider({
       next.customFoods.forEach((c) =>
         ops.push((b) => b.set(doc(customFoodsCol, c.id), c)),
       );
+      next.customExercises.forEach((c) =>
+        ops.push((b) => b.set(doc(customExercisesCol, c.id), c)),
+      );
+      next.todos.forEach((t) =>
+        ops.push((b) => b.set(doc(todosCol, t.id), t)),
+      );
 
       const CHUNK = 450;
       for (let i = 0; i < ops.length; i += CHUNK) {
@@ -204,7 +250,7 @@ export function StoreProvider({
         await batch.commit();
       }
     },
-    [userDoc, templatesCol, sessionsCol, measurementsCol, foodLogsCol, customFoodsCol, templates, sessions, measurements, foodLogs, customFoods],
+    [userDoc, templatesCol, sessionsCol, measurementsCol, foodLogsCol, customFoodsCol, customExercisesCol, todosCol, templates, sessions, measurements, foodLogs, customFoods, customExercises, todos],
   );
 
   // Oferece importar dados antigos do localStorage na primeira entrada.
@@ -314,6 +360,34 @@ export function StoreProvider({
     [customFoodsCol],
   );
 
+  const saveCustomExercise = useCallback(
+    (exercise: CustomExercise) => {
+      setDoc(doc(customExercisesCol, exercise.id), exercise);
+    },
+    [customExercisesCol],
+  );
+
+  const deleteCustomExercise = useCallback(
+    (id: string) => {
+      deleteDoc(doc(customExercisesCol, id));
+    },
+    [customExercisesCol],
+  );
+
+  const saveTodo = useCallback(
+    (todo: TodoItem) => {
+      setDoc(doc(todosCol, todo.id), todo);
+    },
+    [todosCol],
+  );
+
+  const deleteTodo = useCallback(
+    (id: string) => {
+      deleteDoc(doc(todosCol, id));
+    },
+    [todosCol],
+  );
+
   const value = useMemo<Store>(
     () => ({
       data,
@@ -329,6 +403,10 @@ export function StoreProvider({
       deleteFoodLog,
       saveCustomFood,
       deleteCustomFood,
+      saveCustomExercise,
+      deleteCustomExercise,
+      saveTodo,
+      deleteTodo,
       replaceAll,
     }),
     [
@@ -345,6 +423,10 @@ export function StoreProvider({
       deleteFoodLog,
       saveCustomFood,
       deleteCustomFood,
+      saveCustomExercise,
+      deleteCustomExercise,
+      saveTodo,
+      deleteTodo,
       replaceAll,
     ],
   );

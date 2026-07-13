@@ -6,9 +6,10 @@ App para acompanhar treinos, alimentação e medidas corporais. React + Vite + T
 
 ## Páginas
 
-- **Treino**: cards de treino (musculação e cardio separados), catálogo de ~130 exercícios com grupos musculares, sessão com timer de descanso, histórico e estatísticas (dias por grupo muscular e recordes).
-- **Dieta**: registro diário de alimentos (tabela TACO embutida + Open Food Facts para embalados) com barras de progresso contra as metas.
+- **Treino**: cards de treino (musculação e cardio separados), catálogo de exercícios com grupos musculares, exercícios próprios reutilizáveis, sessão com timer de descanso onde dá para ajustar séries e adicionar/remover exercícios, histórico e estatísticas (dias por grupo muscular e recordes).
+- **Dieta**: registro diário de alimentos (tabela TACO embutida + alimentos próprios) com barras de progresso contra as metas e o gasto estimado do dia (inclui calorias de treino do relógio).
 - **Medidas**: gordura corporal (fórmula da Marinha), gráficos de evolução por medida e metas de calorias/macros por massa magra (Katch-McArdle).
+- **Agenda**: compromissos com data e horário, em visão por dia e por semana.
 
 ## Rodar localmente
 
@@ -26,15 +27,6 @@ npm run dev
 5. **Project settings → Your apps**: registre um app Web e cole a config em [`src/firebase-config.ts`](src/firebase-config.ts).
 
 A `apiKey` do Firebase é pública por design — a segurança vem das security rules.
-
-### IA para importar planos de treino (opcional)
-
-O botão "Criar cards a partir de um texto (IA)" usa o **Gemini via Firebase AI Logic**:
-
-1. No console do Firebase, abra **AI Logic** (seção Build) e clique em **Get started**.
-2. Escolha **Gemini Developer API** (tem camada gratuita).
-
-Nenhuma chave vai para o código. Sem essa ativação o app funciona normalmente; apenas o botão de IA avisa que o serviço não está ativo.
 
 ## Deploy no GitHub Pages
 

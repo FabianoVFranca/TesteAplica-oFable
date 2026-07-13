@@ -44,6 +44,8 @@ users/{uid}/sessions/{id}         // um doc por WorkoutSession
 users/{uid}/measurements/{id}     // um doc por Measurement
 users/{uid}/foodLogs/{YYYY-MM-DD} // um doc por dia de alimentação (FoodDayLog)
 users/{uid}/customFoods/{id}      // alimentos criados pelo usuário (CustomFood)
+users/{uid}/customExercises/{id}  // exercícios criados pelo usuário (CustomExercise)
+users/{uid}/todos/{id}            // compromissos da agenda (TodoItem)
 ```
 
 Subcoleções (em vez de um único doc) porque as sessões acumulam ao longo do tempo e ultrapassariam o limite de 1 MB por documento. O cliente usa `initializeFirestore` com `persistentLocalCache` (offline) e `ignoreUndefinedProperties: true`.
@@ -147,6 +149,10 @@ interface AppData {
   templates: WorkoutTemplate[];
   sessions: WorkoutSession[];
   measurements: Measurement[];
+  foodLogs: FoodDayLog[];
+  customFoods: CustomFood[];
+  customExercises: CustomExercise[];
+  todos: TodoItem[];
 }
 ```
 
@@ -184,16 +190,16 @@ Base científica (pesquisa 2026): perda segura de 0,5–1% do peso/semana; prote
 
 ### Página Dieta (alimentação)
 
-- **Fontes de alimentos**: tabela TACO (NEPA/UNICAMP) embutida em `src/tacoFoods.ts` (~600 alimentos brasileiros, por 100 g; busca local, offline, sem limite) + **Open Food Facts** para produtos embalados (`src/foods.ts`), gratuito e com CORS liberado.
-- **Regras da API do Open Food Facts**: nunca buscar a cada tecla (limite ~15 req/min por IP) — a busca online só dispara no clique do botão; enviar header `X-User-Agent` identificando o app; confiar no campo `status` do JSON, não no HTTP status. Consulta por código de barras quando a busca é só de dígitos (8-14).
+- **Fontes de alimentos**: tabela TACO (NEPA/UNICAMP) embutida em `src/tacoFoods.ts` (~600 alimentos brasileiros, por 100 g; busca local, offline, sem limite) + os alimentos próprios do usuário (`CustomFood`, coleção `customFoods`). Não há busca online de produtos embalados.
 - **Registro**: um doc por dia (`FoodDayLog`, id = `YYYY-MM-DD`) com a lista de alimentos (`FoodEntry`: nome, fonte, gramas e macros por 100 g). Totais do dia comparados com as metas (barras de progresso; passa da meta = amarelo).
+- **Gasto do dia**: além das metas, o Progresso do dia mostra o gasto estimado (TDEE do perfil + calorias de treino registradas no relógio naquela data, via `src/workoutCalories.ts`) e o saldo consumo − gasto.
 - **Recentes**: derivados dos últimos registros (sem armazenamento extra), para adicionar com um toque.
 
 ```ts
 interface FoodEntry {
   id: string;
   name: string;
-  source: 'taco' | 'off' | 'custom' | 'ai';
+  source: 'taco' | 'custom';
   grams: number;    // equivalente em g/ml (base dos totais)
   per100: { kcal: number; proteinG: number; carbsG: number; fatG: number };
   quantity?: number;               // como o usuário digitou
@@ -216,19 +222,18 @@ interface CustomFood {
 }
 ```
 
-- **Dieta por IA**: botão "Montar dieta com IA" gera um cardápio de 1 dia batendo as metas (kcal + macros) com preferências/restrições em texto livre; o resultado pode ser adicionado inteiro ao registro do dia (entradas `source: 'ai'`).
-
-### Importação de plano por IA
-
-- Botão "Criar cards a partir de um texto (IA)" em Meus treinos: o usuário cola um plano em texto livre e o **Gemini (via Firebase AI Logic, `firebase/ai`)** devolve JSON estruturado (schema forçado por `responseSchema`).
-- Regras do prompt: cardio sempre em cards separados; faixas de reps viram o menor valor; defaults 3x10/90 s; exercícios casados com o catálogo por nome para herdar os grupos musculares.
-- Backend usado: `GoogleAIBackend` (Gemini Developer API, camada gratuita) — precisa ser ativado uma vez no console (Build → AI Logic). Nenhuma chave no código.
-
 ### Catálogo de exercícios e estatísticas
 
-- **Catálogo** (`src/exerciseCatalog.ts`): ~130 exercícios em pt-BR, curados a partir das bases abertas wger e free-exercise-db, cada um com grupo/subgrupo principal e músculos auxiliares. É estático e embutido no bundle (funciona offline, sem API).
-- **Seleção**: no editor de treino, o usuário busca por nome e filtra por grupo muscular; ao escolher, o exercício ganha o snapshot `muscles`. Exercícios customizados podem receber grupo manualmente. Exercícios antigos são casados por nome (normalizando acentos) na exibição das estatísticas.
+- **Catálogo** (`src/exerciseCatalog.ts`): exercícios em pt-BR, curados a partir das bases abertas wger e free-exercise-db, cada um com grupo/subgrupo principal e músculos auxiliares (inclui seção dedicada de tríceps). É estático e embutido no bundle (funciona offline, sem API). O filtro por grupo mostra tanto exercícios em que o grupo é principal quanto os compostos que o ativam como auxiliar (principais primeiro).
+- **Exercícios próprios** (`CustomExercise`, coleção `customExercises`): qualquer exercício de nome livre que não exista no catálogo é registrado automaticamente ao salvar o treino ou finalizar a sessão, passando a aparecer no seletor (com selo "meu exercício") para treinos futuros.
+- **Seleção**: no editor de treino e na sessão ativa, o usuário busca por nome e filtra por grupo muscular; ao escolher, o exercício ganha o snapshot `muscles`. Exercícios antigos são casados por nome (normalizando acentos) na exibição das estatísticas.
+- **Sessão ativa** (`src/components/SessionRunner.tsx`): permite ajustar séries (+/−), adicionar ou remover exercícios no meio do treino e registrar calorias do relógio (cardio e musculação). Ao finalizar, o treino é sincronizado: progressão de carga/reps/séries, exercícios adicionados entram no card e os removidos saem.
 - **Aba Stats** (`src/components/StatsView.tsx`): calculada só das sessões finalizadas, com período de 4 semanas / 3 meses / tudo. Mostra dias treinados por grupo muscular (principal vs. auxiliar), dias/minutos de cardio, e recordes por exercício (maior carga e mais reps, com data). Apenas séries concluídas contam.
+
+### Página Agenda (to-dos)
+
+- **Compromissos** (`TodoItem`, coleção `todos`): título, data (`YYYY-MM-DD`), horário opcional, notas e estado concluído.
+- **Visões** (`src/pages/AgendaPage.tsx`): "Dia" (seletor de data, formulário e lista ordenada por horário) e "Semana" (segunda a domingo da semana atual, com navegação e atalho para adicionar no dia).
 
 ### Robustez no celular (decisões de auditoria)
 

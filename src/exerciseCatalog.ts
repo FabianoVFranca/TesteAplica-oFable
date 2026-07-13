@@ -18,6 +18,13 @@ export interface CatalogExercise {
   secondary: MuscleRef[];
 }
 
+// O que o seletor devolve ao ser escolhido um exercício (catálogo ou próprio).
+export interface PickedExercise {
+  name: string;
+  type: ExerciseType;
+  muscles?: ExerciseMuscles;
+}
+
 export const MUSCLE_GROUP_LABELS: Record<MuscleGroup, string> = {
   peito: 'Peito',
   costas: 'Costas',
@@ -47,6 +54,8 @@ const deltPost: MuscleRef = { group: 'ombros', subgroup: 'deltoide posterior' };
 const bicepsRef: MuscleRef = { group: 'biceps', subgroup: 'cabeça longa/curta' };
 const braquial: MuscleRef = { group: 'biceps', subgroup: 'braquial/braquiorradial' };
 const tricepsRef: MuscleRef = { group: 'triceps', subgroup: 'cabeças lateral/longa' };
+const tricepsLong: MuscleRef = { group: 'triceps', subgroup: 'cabeça longa' };
+const tricepsLat: MuscleRef = { group: 'triceps', subgroup: 'cabeça lateral/medial' };
 const antebraco: MuscleRef = { group: 'antebraco', subgroup: 'flexores/extensores' };
 const quadRef: MuscleRef = { group: 'quadriceps', subgroup: 'vasto/reto femoral' };
 const isquios: MuscleRef = { group: 'posterior', subgroup: 'isquiotibiais' };
@@ -159,6 +168,23 @@ export const EXERCISE_CATALOG: CatalogExercise[] = [
   ex('rosca-aranha', 'Rosca aranha (spider curl)', 'De bruços no banco inclinado com os braços pendurados, flexione os cotovelos; isola o pico da contração.', bicepsRef, []),
   ex('rosca-martelo', 'Rosca martelo', 'Com pegada neutra (palmas se olhando), flexione os cotovelos trazendo os halteres aos ombros.', braquial, [antebraco, bicepsRef]),
   ex('rosca-martelo-corda', 'Rosca martelo na corda (polia)', 'Na polia baixa com corda e pegada neutra, flexione os cotovelos até em cima; pega braquial e antebraço.', braquial, [antebraco, bicepsRef]),
+
+  // ===== TRÍCEPS =====
+  ex('triceps-polia-corda', 'Tríceps na polia (corda)', 'Na polia alta com a corda, estenda os cotovelos para baixo afastando as pontas da corda no fim; mantenha os cotovelos junto ao corpo.', tricepsLat, [tricepsLong]),
+  ex('triceps-polia-barra', 'Tríceps na polia (barra reta)', 'Na polia alta com barra reta, empurre para baixo até estender os cotovelos, mantendo-os fixos ao lado do corpo.', tricepsLat, [tricepsLong]),
+  ex('triceps-polia-barra-v', 'Tríceps na polia (barra V)', 'Na polia alta com a barra em V, estenda os cotovelos para baixo com pegada neutra angulada.', tricepsLat, [tricepsLong]),
+  ex('triceps-polia-alta-unilateral', 'Tríceps polia alto (unilateral)', 'Na polia alta com uma manopla e pegada supinada ou neutra, estenda o cotovelo para baixo com um braço de cada vez.', tricepsLat, [tricepsLong]),
+  ex('triceps-testa-barra-w', 'Tríceps testa (barra W)', 'Deitado no banco, flexione os cotovelos levando a barra à testa e estenda para cima sem mover os cotovelos.', tricepsLong, [tricepsLat]),
+  ex('triceps-testa-halteres', 'Tríceps testa (halteres)', 'Deitado, desça os halteres ao lado da cabeça flexionando os cotovelos e estenda para cima.', tricepsLong, [tricepsLat]),
+  ex('triceps-frances-halter', 'Tríceps francês (halter)', 'Sentado ou em pé, segure um halter acima da cabeça e desça atrás da nuca flexionando os cotovelos; estenda para cima.', tricepsLong, [tricepsLat]),
+  ex('triceps-frances-polia', 'Tríceps francês na polia (corda)', 'De costas para a polia baixa com a corda acima da cabeça, estenda os cotovelos para frente e para cima.', tricepsLong, [tricepsLat]),
+  ex('triceps-coice-halter', 'Tríceps coice (halter)', 'Tronco inclinado com o cotovelo colado ao corpo, estenda o antebraço para trás até o braço ficar reto.', tricepsLat, [tricepsLong]),
+  ex('triceps-coice-polia', 'Tríceps coice na polia', 'Inclinado de frente para a polia baixa, estenda o cotovelo para trás mantendo o braço paralelo ao tronco.', tricepsLat, [tricepsLong]),
+  ex('supino-fechado', 'Supino fechado (pegada fechada)', 'No banco reto com as mãos na largura dos ombros, desça a barra ao peito com os cotovelos junto ao corpo e empurre; enfatiza o tríceps.', tricepsLat, [peitoMed, deltAnt]),
+  ex('mergulho-paralelas-triceps', 'Mergulho nas paralelas (tríceps)', 'Nas paralelas com o tronco na vertical, desça flexionando os cotovelos junto ao corpo e empurre para cima.', tricepsLat, [peitoInf, deltAnt]),
+  ex('mergulho-banco', 'Mergulho no banco (bench dips)', 'Com as mãos num banco atrás do corpo e pernas à frente, desça o quadril flexionando os cotovelos e empurre de volta.', tricepsLat, [deltAnt, peitoInf]),
+  ex('triceps-maquina', 'Extensão de tríceps na máquina', 'Sentado na máquina, empurre as manoplas estendendo os cotovelos e volte controlando.', tricepsLat, [tricepsLong]),
+  ex('triceps-testa-polia', 'Tríceps testa na polia', 'Deitado no banco com a polia baixa atrás, estenda os cotovelos levando a barra da testa para cima.', tricepsLong, [tricepsLat]),
 
   // ===== ANTEBRAÇO =====
   ex('rosca-inversa', 'Rosca inversa', 'Como a rosca direta mas com palmas para baixo; flexione os cotovelos trazendo a barra até a altura do peito.', antebraco, [braquial]),
@@ -281,14 +307,29 @@ export function matchCatalogByName(name: string): CatalogExercise | undefined {
   return undefined;
 }
 
+function matchesGroup(e: CatalogExercise, group: MuscleGroup): boolean {
+  // Exercícios onde o grupo é principal aparecem primeiro; compostos que
+  // ativam o grupo como auxiliar também são relevantes na busca.
+  return (
+    e.primary.group === group || e.secondary.some((m) => m.group === group)
+  );
+}
+
 export function searchCatalog(
   query: string,
   group: MuscleGroup | 'todos',
 ): CatalogExercise[] {
   const q = normalize(query);
-  return EXERCISE_CATALOG.filter((e) => {
-    if (group !== 'todos' && e.primary.group !== group) return false;
+  const matched = EXERCISE_CATALOG.filter((e) => {
+    if (group !== 'todos' && !matchesGroup(e, group)) return false;
     if (q && !normalize(e.name).includes(q)) return false;
     return true;
+  });
+  if (group === 'todos') return matched;
+  // Primários antes dos auxiliares para o grupo selecionado.
+  return matched.sort((a, b) => {
+    const ap = a.primary.group === group ? 0 : 1;
+    const bp = b.primary.group === group ? 0 : 1;
+    return ap - bp;
   });
 }

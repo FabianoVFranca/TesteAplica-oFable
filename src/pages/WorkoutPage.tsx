@@ -1,14 +1,82 @@
 import { useState } from 'react';
 import { useStore } from '../store';
 import { useAuth } from '../auth';
-import type { WorkoutSession, WorkoutTemplate } from '../types';
-import { exportData } from '../storage';
+import type {
+  CustomExercise,
+  ExerciseTemplate,
+  SessionExercise,
+  WorkoutSession,
+  WorkoutTemplate,
+} from '../types';
+import { exportData, uid } from '../storage';
+import { matchCatalogByName } from '../exerciseCatalog';
 import TemplateEditor from '../components/TemplateEditor';
 import SessionRunner from '../components/SessionRunner';
 import StatsView from '../components/StatsView';
-import AiPlanImport from '../components/AiPlanImport';
 
 type Tab = 'templates' | 'session' | 'history' | 'stats';
+
+function normalizeName(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+// Atualiza um exercício do treino com o que foi feito na sessão (progressão).
+function progressExercise(
+  ex: ExerciseTemplate,
+  sessionEx: SessionExercise,
+): ExerciseTemplate {
+  if (ex.type === 'cardio') {
+    return {
+      ...ex,
+      durationMin: sessionEx.durationMin ?? ex.durationMin,
+      distanceKm: sessionEx.distanceKm ?? ex.distanceKm,
+      inclinePercent: sessionEx.inclinePercent ?? ex.inclinePercent,
+    };
+  }
+  if (sessionEx.sets.length === 0) return ex;
+  const doneSets = sessionEx.sets.filter((s) => s.completedAt);
+  const last =
+    doneSets[doneSets.length - 1] ?? sessionEx.sets[sessionEx.sets.length - 1];
+  return {
+    ...ex,
+    sets: sessionEx.sets.length,
+    weight: last.weight ?? ex.weight,
+    reps: last.actualReps ?? ex.reps,
+  };
+}
+
+// Converte um exercício adicionado durante a sessão em item do treino.
+function sessionExToTemplate(sessionEx: SessionExercise): ExerciseTemplate {
+  if (sessionEx.type === 'cardio') {
+    return {
+      id: sessionEx.exerciseId,
+      name: sessionEx.name,
+      type: 'cardio',
+      muscles: sessionEx.muscles,
+      sets: 0,
+      reps: 0,
+      restSeconds: 0,
+      durationMin: sessionEx.durationMin ?? undefined,
+      distanceKm: sessionEx.distanceKm ?? undefined,
+      inclinePercent: sessionEx.inclinePercent ?? undefined,
+    };
+  }
+  const last = sessionEx.sets[sessionEx.sets.length - 1];
+  return {
+    id: sessionEx.exerciseId,
+    name: sessionEx.name,
+    type: 'strength',
+    muscles: sessionEx.muscles,
+    sets: sessionEx.sets.length || 3,
+    reps: last?.actualReps ?? last?.plannedReps ?? 10,
+    restSeconds: sessionEx.restSeconds || 90,
+    weight: last?.weight ?? undefined,
+  };
+}
 
 export default function WorkoutPage() {
   const {
@@ -17,6 +85,7 @@ export default function WorkoutPage() {
     deleteTemplate,
     addSession,
     deleteSession,
+    saveCustomExercise,
   } = useStore();
   const { user } = useAuth();
   const [tab, setTab] = useState<Tab>('templates');
@@ -58,49 +127,70 @@ export default function WorkoutPage() {
     setDraft(null);
   }
 
+  // Registra no "meus exercícios" qualquer exercício de nome livre que ainda
+  // não exista no catálogo nem entre os já salvos, para reutilizar depois.
+  function registerCustomExercises(
+    exercises: Array<
+      Pick<SessionExercise, 'name' | 'type' | 'muscles'>
+    >,
+  ) {
+    const known = new Set(
+      data.customExercises.map((c) => normalizeName(c.name)),
+    );
+    for (const ex of exercises) {
+      const name = ex.name.trim();
+      if (!name) continue;
+      const key = normalizeName(name);
+      if (known.has(key) || matchCatalogByName(name)) continue;
+      known.add(key);
+      const custom: CustomExercise = {
+        id: uid(),
+        name,
+        type: ex.type,
+        muscles: ex.muscles,
+        createdAt: new Date().toISOString(),
+      };
+      saveCustomExercise(custom);
+    }
+  }
+
   function handleSaveTemplate(template: WorkoutTemplate) {
     saveTemplate(template);
+    registerCustomExercises(template.exercises);
     setEditing(null);
     setCreating(false);
   }
 
 
-  // A progressão fica guardada para o próximo treino: ao finalizar, o card
-  // é atualizado automaticamente com pesos, reps e nº de séries da sessão.
+  // A progressão fica guardada para o próximo treino: ao finalizar, o card é
+  // atualizado com pesos, reps e nº de séries; exercícios adicionados na sessão
+  // entram no treino e os removidos saem.
   function handleFinish(session: WorkoutSession) {
     addSession(session);
     if (activeTemplate) {
+      // Mantém e atualiza os exercícios que ainda existem na sessão.
+      const kept = activeTemplate.exercises
+        .filter((ex) => session.exercises.some((se) => se.exerciseId === ex.id))
+        .map((ex) => {
+          const sessionEx = session.exercises.find(
+            (se) => se.exerciseId === ex.id,
+          )!;
+          return progressExercise(ex, sessionEx);
+        });
+      // Acrescenta exercícios adicionados durante a sessão.
+      const templateIds = new Set(activeTemplate.exercises.map((e) => e.id));
+      const added = session.exercises
+        .filter((se) => !templateIds.has(se.exerciseId))
+        .map(sessionExToTemplate);
+
       const updated: WorkoutTemplate = {
         ...activeTemplate,
         updatedAt: new Date().toISOString(),
-        exercises: activeTemplate.exercises.map((ex) => {
-          const sessionEx = session.exercises.find(
-            (se) => se.exerciseId === ex.id,
-          );
-          if (!sessionEx) return ex;
-          if (ex.type === 'cardio') {
-            return {
-              ...ex,
-              durationMin: sessionEx.durationMin ?? ex.durationMin,
-              distanceKm: sessionEx.distanceKm ?? ex.distanceKm,
-              inclinePercent: sessionEx.inclinePercent ?? ex.inclinePercent,
-            };
-          }
-          if (sessionEx.sets.length === 0) return ex;
-          const doneSets = sessionEx.sets.filter((s) => s.completedAt);
-          const last =
-            doneSets[doneSets.length - 1] ??
-            sessionEx.sets[sessionEx.sets.length - 1];
-          return {
-            ...ex,
-            sets: sessionEx.sets.length,
-            weight: last.weight ?? ex.weight,
-            reps: last.actualReps ?? ex.reps,
-          };
-        }),
+        exercises: [...kept, ...added],
       };
       saveTemplate(updated);
     }
+    registerCustomExercises(session.exercises);
     setActiveTemplate(null);
     setResumeSession(null);
     setTab('history');
@@ -194,9 +284,6 @@ export default function WorkoutPage() {
           >
             + Novo treino
           </button>
-          <AiPlanImport
-            onCreate={(templates) => templates.forEach(saveTemplate)}
-          />
           <div className="divider" />
           {data.templates.length === 0 ? (
             <div className="empty">Nenhum treino cadastrado ainda.</div>
